@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Multiple users: admins invite people with a one-time link (48 hours). The invited person chooses a username and password and sets up two-factor sign-in.
+- Instance groups: put instances in a group such as *Family* or *Customers* from the ⋮ menu. The Fleet page lists instances per group.
+- Rights per group or per instance: View, Update (install updates, check now) or Manage (also rename, connection keys, remove, add instances to the group). Admins can do everything.
+- Users only see the instances they have rights for, and only the activity of those instances and their own.
+- Reset sign-in: an admin makes a link with which a user who lost their password or phone sets a new password and authenticator.
+- Inviting or promoting an admin, and making a reset link, ask for the admin's password and a code again. HassFleet always keeps at least one admin.
+- Users & groups page shows each user's rights, two-factor status, passkeys and last login.
+
 ## 0.2.0
 
 - Two-factor sign-in is required: set up an authenticator app during first-run setup, or at the first login after upgrading. Comes with 10 single-use recovery codes.

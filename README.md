@@ -43,19 +43,6 @@ Creating the account needs the **setup code** that HassFleet prints in its log
 at start (the app's **Log** tab, or `docker logs hassfleet`), so nobody else on
 the network can claim a fresh install first.
 
-## Security
-
-- Two-factor sign-in with an authenticator app is required for every account.
-  You get 10 single-use recovery codes; keep them in your password manager.
-- Passkeys (fingerprint, face, device PIN or a security key) can replace
-  password and code. Browsers only allow passkeys over HTTPS, so add them when
-  you open HassFleet through its HTTPS address, for example via a reverse proxy.
-- Sessions end after 30 minutes without activity and after 12 hours at most.
-  Repeated failed sign-ins are slowed down per address and per account.
-- Changing the password, recovery codes, authenticator or passkeys asks for the
-  password and a code again.
-- Activity shows who did what, and from which address.
-
 ## Add an instance
 
 Click **Add instance**. The guide offers three ways:
@@ -67,6 +54,25 @@ Click **Add instance**. The guide offers three ways:
 | Direct connection | Anything HassFleet can reach | The instance URL (local or Nabu Casa) and a long-lived token |
 
 The guide waits and checks every two seconds until the instance is online.
+
+## Users and groups
+
+Admins invite people under **Users** with a one-time link (valid 48 hours).
+The invited person picks a username and password and sets up two-factor
+sign-in.
+
+Put instances in **groups** (for example *Family* or *Customers*) from the
+instance's ⋮ menu, and give each user a level per group or per instance:
+
+| Level | Can |
+|---|---|
+| View | See status, updates, repairs and activity |
+| Update | Also install updates and check now |
+| Manage | Also rename, make connection keys, remove, and add instances to the group |
+
+Admins can do everything, including users, groups and settings. Users only see
+the instances they have a level for. Someone who lost their password or phone
+gets a reset link from an admin.
 
 ## What works where
 
@@ -88,9 +94,22 @@ The guide waits and checks every two seconds until the instance is online.
   7 days; the connector then uses its own token, which you can revoke by
   removing the instance.
 - Direct-mode tokens are stored encrypted.
-- The dashboard needs a login. Put it behind HTTPS (for example Zoraxy) if you
-  open it from outside your home. The dashboard port does not need to be
-  exposed for connectors.
+- Put the dashboard behind HTTPS (for example Zoraxy) if you open it from
+  outside your home. The dashboard port does not need to be exposed for
+  connectors.
+
+Signing in:
+
+- Two-factor sign-in with an authenticator app is required for every account.
+  You get 10 single-use recovery codes; keep them in your password manager.
+- Passkeys (fingerprint, face, device PIN or a security key) can replace
+  password and code. Browsers only allow passkeys over HTTPS, so add them when
+  you open HassFleet through its HTTPS address, for example via a reverse proxy.
+- Sessions end after 30 minutes without activity and after 12 hours at most.
+  Repeated failed sign-ins are slowed down per address and per account.
+- Changing the password, recovery codes, authenticator or passkeys asks for the
+  password and a code again.
+- Activity shows who did what, and from which address.
 
 ## Development
 

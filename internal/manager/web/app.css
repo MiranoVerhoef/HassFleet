@@ -185,6 +185,12 @@ ol.steps > li::before {
 ol.steps > li > div { flex: 1; min-width: 0; padding-top: 3px; }
 .copybox { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 8px 10px 12px; border-radius: 8px; background: var(--input-fill); }
 .copybox .mono { flex: 1; white-space: pre-wrap; }
+.addr-row { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 10px 8px 10px 16px; border: 1px solid var(--divider); border-radius: 12px; }
+.addr-row.editing { align-items: flex-end; padding: 12px; }
+.addr-btns { display: flex; gap: 4px; padding-bottom: 22px; }
+.form-warn { margin: 0 0 12px; color: #b35900; font-size: 13px; }
+.form-warn[hidden] { display: none; }
+@media (prefers-color-scheme: dark) { .form-warn { color: #ffb74d; } }
 .waiting { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--input-fill); }
 .waiting.ok { background: rgba(67, 160, 71, .12); }
 .waiting.ok svg { color: var(--success); }

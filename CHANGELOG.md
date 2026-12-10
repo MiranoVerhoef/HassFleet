@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- The connect step of the Add instance wizard now shows the address connectors dial, with a Change button that saves a new address and issues a fresh key.
+- The connector address accepts a domain or IP without a port (the control port is added) and strips a pasted URL; a warning appears for localhost.
+- Copy buttons work when the dashboard is opened over plain HTTP.
+
 ## 0.1.0
 
 First version.

@@ -79,9 +79,33 @@ function ago(iso) {
   return days < 30 ? `${days} days ago` : d.toLocaleDateString();
 }
 
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied"); }
-  catch (_) { toast("Copy failed; select the text and copy it by hand"); }
+// navigator.clipboard only exists on HTTPS and localhost; HassFleet is often
+// opened over plain http://<ip>:8080, so fall back to a hidden textarea.
+async function copyText(text, fallbackEl) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); return toast("Copied"); } catch (_) { /* try the fallback */ }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+  ta.remove();
+  if (ok) return toast("Copied");
+  if (fallbackEl) {
+    const r = document.createRange();
+    r.selectNodeContents(fallbackEl);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
+  toast("Press Ctrl+C to copy the selected text");
+}
+
+function isLoopback(addr) {
+  const host = String(addr || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "localhost" || host === "::1" || host.startsWith("127.");
 }
 
 // ---- state --------------------------------------------------------------
@@ -198,9 +222,12 @@ function renderSetup(step, error = "") {
          <li>Instances elsewhere: use a public name (or Tailscale name) and forward TCP ${esc(port)} to this machine.</li>
        </ul>
        ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
-       <div class="field"><label for="sa">Connector address (host:port)</label><input id="sa" value="${esc(suggested)}"><span class="hint">You can change this later in Settings. Keys made before a change keep the old address.</span></div>
+       <div class="field"><label for="sa">Domain or IP address for connectors</label><input id="sa" value="${esc(suggested)}" placeholder="hassfleet.example.com or 192.168.1.20" spellcheck="false"><span class="hint">Port ${esc(port)} is added when you leave it out. You can also change this on the next step or in Settings.</span></div>
+       <p class="form-warn" id="sa-warn" ${isLoopback(suggested) ? "" : "hidden"}>"localhost" only works for a connector on this same machine. Use this machine's IP address or a domain name.</p>
        <p class="muted" style="font-size:12px">Certificate fingerprint (connectors check this): <span class="mono">${esc(S.me.fingerprint || "")}</span></p>`,
       `<span class="muted">Step 2 of 4</span><div class="right"><button class="btn filled" id="s-next">Next</button></div>`);
+    $("#sa").oninput = () => { $("#sa-warn").hidden = !isLoopback($("#sa").value); };
+    $("#sa").select();
     $("#s-next").onclick = async () => {
       try {
         await api("POST", "/api/setup/address", { public_address: $("#sa").value });
@@ -291,6 +318,20 @@ function startWizard(opts) {
     return `<div class="waiting"><div class="spinner"></div><div>Waiting for <b>${esc(W.name)}</b> to connect… <span class="muted">This updates by itself.</span></div></div>`;
   }
 
+  function addressRow() {
+    const addr = (S.me && S.me.public_address) || "";
+    if (W.editAddr) {
+      return `<div class="addr-row editing">
+        <div class="field" style="flex:1;margin:0"><label for="wa">Domain or IP address for connectors</label><input id="wa" value="${esc(addr)}" placeholder="hassfleet.example.com:7443" spellcheck="false">
+        <span class="hint">Instances elsewhere need a public name with TCP ${esc((S.me && S.me.control_port) || "7443")} forwarded to this machine. Saving makes a new key.</span></div>
+        <div class="addr-btns"><button class="btn plain" data-w="addr-cancel">Cancel</button><button class="btn filled" data-w="addr-save">Save</button></div>
+      </div>${W.addrError ? `<p class="form-error">${esc(W.addrError)}</p>` : ""}`;
+    }
+    return `<div class="addr-row"><div style="flex:1">The connector connects to <span class="mono"><b>${esc(addr)}</b></span>
+      ${isLoopback(addr) ? `<div class="form-warn" style="margin:4px 0 0">"localhost" only works for a connector on this same machine.</div>` : ""}</div>
+      <button class="btn plain" data-w="addr-edit">Change</button></div>`;
+  }
+
   function connectStep() {
     const keyBox = `<div class="copybox"><span class="mono" id="wkey">${esc(W.key)}</span><button class="icon-btn sm" data-w="copy" aria-label="Copy connection key">${ic("copy", "s")}</button></div>`;
     let steps;
@@ -324,7 +365,7 @@ function startWizard(opts) {
     }
     const done = W.inst && W.inst.online && W.inst.status;
     set(`${opts.reconnect ? `<p class="muted" style="margin-top:0">A new key for <b>${esc(W.name)}</b>. The current connection keeps working until the connector uses this key.</p>` : ""}
-      ${steps}<div id="wwait">${waitingRow()}</div>`,
+      ${addressRow()}${steps}<div id="wwait">${waitingRow()}</div>`,
       `<button class="btn plain" data-w="cancel">${opts.inSetup ? "Back" : "Cancel"}</button>
        <button class="btn filled" data-w="finish" ${done ? "" : "disabled"}>Continue</button>`);
   }
@@ -383,8 +424,22 @@ function startWizard(opts) {
   async function onAction(a) {
     if (a === "cancel") return W.step === "connect" && opts.inSetup && !opts.reconnect ? (await cancelToType()) : cancel();
     if (a === "skip") { stopWizardTimer(); return opts.onSkip && opts.onSkip(); }
-    if (a === "copy") return copyText(W.key);
-    if (a === "copy-compose") return copyText($("#wcompose", opts.mount).textContent);
+    if (a === "copy") return copyText(W.key, $("#wkey", opts.mount));
+    if (a === "copy-compose") return copyText($("#wcompose", opts.mount).textContent, $("#wcompose", opts.mount));
+    if (a === "addr-edit") { W.editAddr = true; W.addrError = ""; connectStep(); const i = $("#wa", opts.mount); i.focus(); i.select(); return; }
+    if (a === "addr-cancel") { W.editAddr = false; W.addrError = ""; return connectStep(); }
+    if (a === "addr-save") {
+      const value = $("#wa", opts.mount).value;
+      try {
+        await api("POST", "/api/setup/address", { public_address: value });
+        await loadMe();
+        const r = await api("POST", `/api/instances/${W.id}/key`);
+        W.key = r.connection_key; W.editAddr = false; W.addrError = "";
+        connectStep();
+        toast("Address saved. Use the new key below.");
+      } catch (err) { W.addrError = err.message; connectStep(); }
+      return;
+    }
     if (a === "back") { W.step = "type"; W.error = ""; return typeStep(); }
     if (a === "close") { stopWizardTimer(); return opts.onDone && opts.onDone(W.id); }
     if (a === "finish") return doneStep();
@@ -720,7 +775,7 @@ function settingsPage() {
   if (!s) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Loading…</div></div></div>`;
   return `<div class="content narrow">
     <form class="card" id="set-form"><h2>Connectors</h2><div class="card-content">
-      <div class="field"><label for="pa">Connector address (host:port)</label><input id="pa" value="${esc(s.public_address)}"><span class="hint">Where connectors dial in. Used in new connection keys.</span></div>
+      <div class="field"><label for="pa">Domain or IP address for connectors</label><input id="pa" value="${esc(s.public_address)}"><span class="hint">Where connectors dial in. Used in new connection keys.</span></div>
       <div class="field"><label for="ps">Check every (seconds)</label><input id="ps" type="number" min="30" max="3600" value="${esc(s.poll_seconds)}"></div>
       <div class="field"><label for="bd">Warn when the last backup is older than (days)</label><input id="bd" type="number" min="1" max="90" value="${esc(s.backup_days)}"></div>
       <p class="muted" style="font-size:12px">Certificate fingerprint: <span class="mono">${esc(s.fingerprint)}</span></p>

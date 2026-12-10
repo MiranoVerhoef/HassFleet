@@ -273,14 +273,30 @@ func (m *Manager) apiLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func validAddress(a string) (string, error) {
+// validAddress cleans up the address connectors dial. A missing port gets
+// defaultPort, and a pasted URL loses its scheme and path.
+func validAddress(a, defaultPort string) (string, error) {
 	a = strings.TrimSpace(a)
 	a = strings.TrimPrefix(strings.TrimPrefix(a, "https://"), "http://")
+	if i := strings.IndexAny(a, "/?#"); i >= 0 {
+		a = a[:i]
+	}
+	if a == "" {
+		return "", errors.New("enter a domain or IP address, e.g. hassfleet.example.com")
+	}
+	if _, _, err := net.SplitHostPort(a); err != nil && defaultPort != "" {
+		a = net.JoinHostPort(strings.Trim(a, "[]"), defaultPort)
+	}
 	host, port, err := net.SplitHostPort(a)
-	if err != nil || host == "" || port == "" {
-		return "", errors.New("enter a host name or IP with a port, e.g. hassfleet.example.com:7443")
+	if err != nil || host == "" || port == "" || strings.ContainsAny(host, " \t") {
+		return "", errors.New("enter a domain or IP address, optionally with a port, e.g. hassfleet.example.com:7443")
 	}
 	return a, nil
+}
+
+func (m *Manager) controlPort() string {
+	_, port, _ := net.SplitHostPort(m.cfg.ControlAddr)
+	return port
 }
 
 func (m *Manager) apiSetupAddress(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +307,7 @@ func (m *Manager) apiSetupAddress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	addr, err := validAddress(req.PublicAddress)
+	addr, err := validAddress(req.PublicAddress, m.controlPort())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -333,7 +349,7 @@ func (m *Manager) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	addr, err := validAddress(req.PublicAddress)
+	addr, err := validAddress(req.PublicAddress, m.controlPort())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

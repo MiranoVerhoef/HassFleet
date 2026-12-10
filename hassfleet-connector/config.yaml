@@ -1,0 +1,19 @@
+name: HassFleet Connector
+version: "0.1.0"
+slug: hassfleet_connector
+description: Connects this Home Assistant to your HassFleet manager. Outbound only, no port forwarding.
+url: https://github.com/MiranoVerhoef/HassFleet
+image: ghcr.io/miranoverhoef/hassfleet-connector
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+hassio_api: true
+hassio_role: default
+options:
+  connection_key: ""
+schema:
+  connection_key: password

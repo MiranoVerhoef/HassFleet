@@ -1,0 +1,877 @@
+/* HassFleet dashboard. Plain JavaScript, no build step. */
+"use strict";
+
+const REPO_URL = "https://github.com/MiranoVerhoef/HassFleet";
+const ADD_REPO_LINK = "https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=" + encodeURIComponent(REPO_URL);
+
+// Material Design Icons (the set Home Assistant uses).
+const P = {
+  menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  fleet: "M13,19H14A1,1 0 0,1 15,20H22V22H15A1,1 0 0,1 14,23H10A1,1 0 0,1 9,22H2V20H9A1,1 0 0,1 10,19H11V17H4A1,1 0 0,1 3,16V12A1,1 0 0,1 4,11H20A1,1 0 0,1 21,12V16A1,1 0 0,1 20,17H13V19M4,3H20A1,1 0 0,1 21,4V8A1,1 0 0,1 20,9H4A1,1 0 0,1 3,8V4A1,1 0 0,1 4,3M9,7H10V5H9V7M9,15H10V13H9V15M5,5V7H7V5H5M5,13V15H7V13H5Z",
+  update: "M21,10.12H14.22L16.96,7.3C14.23,4.6 9.81,4.5 7.08,7.2C4.35,9.91 4.35,14.28 7.08,17C9.81,19.7 14.23,19.7 16.96,17C18.32,15.65 19,14.08 19,12.1H21C21,14.08 20.12,16.65 18.36,18.39C14.85,21.87 9.15,21.87 5.64,18.39C2.14,14.92 2.11,9.28 5.62,5.81C9.13,2.34 14.76,2.34 18.27,5.81L21,3V10.12M12.5,8V12.25L16,14.33L15.28,15.54L11,13V8H12.5Z",
+  wrench: "M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z",
+  history: "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
+  cog: "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z",
+  refresh: "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z",
+  dots: "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z",
+  magnify: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
+  plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
+  ok: "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M10 17L5 12L6.41 10.59L10 14.17L17.59 6.58L19 8L10 17Z",
+  alert: "M13,13H11V7H13M13,17H11V15H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+  offline: "M19.8 22.6L17.15 20H6.5Q4.2 20 2.6 18.4T1 14.5Q1 12.58 2.19 11.08 3.38 9.57 5.25 9.15 5.33 8.95 5.4 8.76 5.5 8.57 5.55 8.35L1.4 4.2L2.8 2.8L21.2 21.2M6.5 18H15.15L7.1 9.95Q7.05 10.23 7.03 10.5 7 10.73 7 11H6.5Q5.05 11 4.03 12.03 3 13.05 3 14.5 3 15.95 4.03 17 5.05 18 6.5 18M21.6 18.75L20.15 17.35Q20.58 17 20.79 16.54 21 16.08 21 15.5 21 14.45 20.27 13.73 19.55 13 18.5 13H17V11Q17 8.93 15.54 7.46 14.08 6 12 6 11.33 6 10.7 6.16 10.07 6.33 9.5 6.68L8.05 5.23Q8.93 4.63 9.91 4.31 10.9 4 12 4 14.93 4 16.96 6.04 19 8.07 19 11 20.73 11.2 21.86 12.5 23 13.78 23 15.5 23 16.5 22.63 17.31 22.25 18.15 21.6 18.75Z",
+  chip: "M6,4H18V5H21V7H18V9H21V11H18V13H21V15H18V17H21V19H18V20H6V19H3V17H6V15H3V13H6V11H3V9H6V7H3V5H6V4M11,15V18H12V15H11M13,15V18H14V15H13M15,15V18H16V15H15Z",
+  pkg: "M21,16.5C21,16.88 20.79,17.21 20.47,17.38L12.57,21.82C12.41,21.94 12.21,22 12,22C11.79,22 11.59,21.94 11.43,21.82L3.53,17.38C3.21,17.21 3,16.88 3,16.5V7.5C3,7.12 3.21,6.79 3.53,6.62L11.43,2.18C11.59,2.06 11.79,2 12,2C12.21,2 12.41,2.06 12.57,2.18L20.47,6.62C20.79,6.79 21,7.12 21,7.5V16.5M12,4.15L10.11,5.22L16,8.61L17.96,7.5L12,4.15M6.04,7.5L12,10.85L13.96,9.75L8.08,6.35L6.04,7.5M5,15.91L11,19.29V12.58L5,9.21V15.91M19,15.91V9.21L13,12.58V19.29L19,15.91Z",
+  puzzle: "M20.5,11H19V7C19,5.89 18.1,5 17,5H13V3.5A2.5,2.5 0 0,0 10.5,1A2.5,2.5 0 0,0 8,3.5V5H4A2,2 0 0,0 2,7V10.8H3.5C5,10.8 6.2,12 6.2,13.5C6.2,15 5,16.2 3.5,16.2H2V20A2,2 0 0,0 4,22H7.8V20.5C7.8,19 9,17.8 10.5,17.8C12,17.8 13.2,19 13.2,20.5V22H17A2,2 0 0,0 19,20V16H20.5A2.5,2.5 0 0,0 23,13.5A2.5,2.5 0 0,0 20.5,11Z",
+  lan: "M4,1C2.89,1 2,1.89 2,3V7C2,8.11 2.89,9 4,9H1V11H13V9H10C11.11,9 12,8.11 12,7V3C12,1.89 11.11,1 10,1H4M4,3H10V7H4V3M3,13V18L3,20H10V18H5V13H3M14,13C12.89,13 12,13.89 12,15V19C12,20.11 12.89,21 14,21H11V23H23V21H20C21.11,21 22,20.11 22,19V15C22,13.89 21.11,13 20,13H14M14,15H20V19H14V15Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  copy: "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z",
+  open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
+  backup: "M12,3A9,9 0 0,0 3,12H0L4,16L8,12H5A7,7 0 0,1 12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19C10.5,19 9.09,18.5 7.94,17.7L6.5,19.14C8.04,20.3 9.94,21 12,21A9,9 0 0,0 21,12A9,9 0 0,0 12,3M14,12A2,2 0 0,0 12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12Z",
+  logout: "M17 7L15.59 8.41L18.17 11H8V13H18.17L15.59 15.58L17 17L22 12M4 5H12V3H4C2.9 3 2 3.9 2 5V19C2 20.1 2.9 21 4 21H12V19H4V5Z",
+};
+const ic = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[name]}"/></svg>`;
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = (sel, root = document) => root.querySelector(sel);
+const app = () => document.getElementById("app");
+
+async function api(method, path, body) {
+  const opts = { method, headers: { "X-HassFleet": "1" }, credentials: "same-origin" };
+  if (body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* empty */ }
+  if (!res.ok) {
+    if (res.status === 401 && S.me && S.me.logged_in && !path.startsWith("/api/login")) {
+      S.me.logged_in = false;
+      render();
+    }
+    throw new Error((data && data.error) || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+function toast(msg) {
+  document.querySelectorAll(".toast").forEach((t) => t.remove());
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.setAttribute("role", "status");
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+function ago(iso) {
+  if (!iso) return "";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  const d = new Date(iso);
+  const today = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return `Today ${hm}`;
+  const y = new Date(today); y.setDate(today.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `Yesterday ${hm}`;
+  const days = Math.floor(s / 86400);
+  return days < 30 ? `${days} days ago` : d.toLocaleDateString();
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied"); }
+  catch (_) { toast("Copy failed; select the text and copy it by hand"); }
+}
+
+// ---- state --------------------------------------------------------------
+
+const S = {
+  me: null,
+  instances: [],
+  selected: null,
+  filter: "",
+  pickedUpdates: {},   // instanceId -> Set(entity_id) the user unticked
+  backupFirst: true,
+  events: [],
+  settings: null,
+  navOpen: false,
+};
+
+const MODE_LABEL = { app: "Connector app", docker: "Docker connector", direct: "Direct" };
+
+function route() {
+  const h = location.hash.replace(/^#\/?/, "");
+  return ["fleet", "updates", "repairs", "activity", "settings"].includes(h) ? h : "fleet";
+}
+
+async function loadMe() { S.me = await api("GET", "/api/state"); }
+async function loadInstances() {
+  S.instances = await api("GET", "/api/instances");
+  if (S.selected && !S.instances.find((i) => i.id === S.selected)) S.selected = null;
+  if (!S.selected && S.instances.length) S.selected = S.instances[0].id;
+}
+
+// ---- top level render -----------------------------------------------------
+
+function render() {
+  const me = S.me;
+  if (!me) return;
+  closeMenu();
+  if (!me.has_admin) return renderSetup(1);
+  if (!me.logged_in) return renderLogin();
+  if (!me.setup_done) return renderSetup(Math.min((me.setup_step || 1) + 1, 3));
+  renderShell();
+}
+
+// ---- login ----------------------------------------------------------------
+
+function renderLogin(error = "") {
+  app().innerHTML = `
+  <div class="onboard"><form class="card" id="login-form">
+    <div class="brand"><img src="icon.svg" alt="">HassFleet</div>
+    <div class="card-content">
+      <p class="muted" style="margin-top:0">Log in to manage your Home Assistant instances.</p>
+      ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
+      <div class="field"><label for="lu">Username</label><input id="lu" autocomplete="username" required></div>
+      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
+    </div>
+    <div class="card-actions"><span></span><div class="right"><button class="btn filled" type="submit">Log in</button></div></div>
+  </form></div>`;
+  $("#lu").focus();
+  $("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/api/login", { username: $("#lu").value.trim(), password: $("#lp").value });
+      await loadMe();
+      if (S.me.setup_done) await loadInstances();
+      render();
+    } catch (err) { renderLogin(err.message); }
+  });
+}
+
+// ---- guided setup -----------------------------------------------------------
+
+function setupFrame(step, title, body, actions) {
+  return `
+  <div class="onboard"><div class="card">
+    <div class="brand"><img src="icon.svg" alt="">HassFleet</div>
+    <div class="card-content">
+      <div class="stepper" aria-label="Step ${step} of 4">${[1, 2, 3, 4].map((n) => `<span class="${n <= step ? "on" : ""}"></span>`).join("")}</div>
+      <h2 style="margin:0 0 8px;font-size:24px;font-weight:400">${title}</h2>
+      ${body}
+    </div>
+    <div class="card-actions">${actions}</div>
+  </div></div>`;
+}
+
+function renderSetup(step, error = "") {
+  if (step === 1) {
+    app().innerHTML = setupFrame(1, "Welcome to HassFleet",
+      `<p class="muted">HassFleet shows every Home Assistant you look after on one screen: updates, Repairs and backups, with an Update button. This takes about two minutes.</p>
+       <p style="margin:16px 0 12px;font-weight:500">First, create the admin account for this dashboard.</p>
+       ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
+       <div class="field"><label for="su">Username</label><input id="su" autocomplete="username"></div>
+       <div class="field"><label for="sp">Password</label><input id="sp" type="password" autocomplete="new-password"><span class="hint">At least 10 characters.</span></div>
+       <div class="field"><label for="sp2">Repeat password</label><input id="sp2" type="password" autocomplete="new-password"></div>`,
+      `<span class="muted">Step 1 of 4</span><div class="right"><button class="btn filled" id="s-next">Create account</button></div>`);
+    $("#su").focus();
+    $("#s-next").onclick = async () => {
+      const u = $("#su").value.trim(), p = $("#sp").value, p2 = $("#sp2").value;
+      if (p !== p2) return renderSetup(1, "The passwords do not match.");
+      try {
+        await api("POST", "/api/setup/admin", { username: u, password: p });
+        await loadMe();
+        renderSetup(2);
+      } catch (err) { renderSetup(1, err.message); }
+    };
+    return;
+  }
+
+  if (step === 2) {
+    const port = S.me.control_port || "7443";
+    const suggested = S.me.public_address || `${location.hostname}:${port}`;
+    app().innerHTML = setupFrame(2, "Where can connectors reach HassFleet?",
+      `<p class="muted">Each Home Assistant runs a small connector that connects <b>out</b> to HassFleet, so your instances need no port forwarding. Only HassFleet needs one reachable port: <b>TCP ${esc(port)}</b>.</p>
+       <ul class="muted" style="padding-left:20px">
+         <li>All instances on this network: use this machine's IP or name.</li>
+         <li>Instances elsewhere: use a public name (or Tailscale name) and forward TCP ${esc(port)} to this machine.</li>
+       </ul>
+       ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
+       <div class="field"><label for="sa">Connector address (host:port)</label><input id="sa" value="${esc(suggested)}"><span class="hint">You can change this later in Settings. Keys made before a change keep the old address.</span></div>
+       <p class="muted" style="font-size:12px">Certificate fingerprint (connectors check this): <span class="mono">${esc(S.me.fingerprint || "")}</span></p>`,
+      `<span class="muted">Step 2 of 4</span><div class="right"><button class="btn filled" id="s-next">Next</button></div>`);
+    $("#s-next").onclick = async () => {
+      try {
+        await api("POST", "/api/setup/address", { public_address: $("#sa").value });
+        await loadMe();
+        renderSetup(3);
+      } catch (err) { renderSetup(2, err.message); }
+    };
+    return;
+  }
+
+  if (step === 3) {
+    app().innerHTML = setupFrame(3, "Add your first instance", `<div id="wiz"></div>`,
+      `<span class="muted">Step 3 of 4</span><div class="right" id="wiz-actions"></div>`);
+    startWizard({
+      mount: $("#wiz"), actions: $("#wiz-actions"), inSetup: true,
+      onDone: () => renderSetup(4),
+      onSkip: () => renderSetup(4, "", true),
+    });
+    return;
+  }
+
+  // step 4
+  const skipped = arguments[2] === true;
+  app().innerHTML = setupFrame(4, "You're all set",
+    `<p class="muted">${skipped ? "You can add instances any time with <b>Add instance</b> on the Fleet page." : "HassFleet checks your instances every two minutes. Updates and Repairs show up on the Fleet page."}</p>
+     <p class="muted">Tip: open HassFleet through your reverse proxy (for example Zoraxy) with HTTPS when you use it outside your home.</p>`,
+    `<span class="muted">Step 4 of 4</span><div class="right"><button class="btn filled" id="s-next">Open dashboard</button></div>`);
+  $("#s-next").onclick = async () => {
+    await api("POST", "/api/setup/finish");
+    await loadMe();
+    await loadInstances();
+    location.hash = "#/fleet";
+    render();
+  };
+}
+
+// ---- add instance wizard (always guided) --------------------------------------
+
+let wizardTimer = null;
+function stopWizardTimer() { if (wizardTimer) { clearInterval(wizardTimer); wizardTimer = null; } }
+
+/**
+ * Renders the guided "add instance" flow into opts.mount, with its buttons in
+ * opts.actions. Used both inside setup and inside a dialog.
+ * opts.reconnect = instance: skip naming and issue a new connection key.
+ */
+function startWizard(opts) {
+  const W = { step: "type", name: "", mode: "app", id: null, key: "", error: "", startedAt: Date.now(), inst: null };
+  stopWizardTimer();
+
+  const set = (html, actions) => { opts.mount.innerHTML = html; opts.actions.innerHTML = actions; };
+
+  async function cancel() {
+    stopWizardTimer();
+    // A key that was never used is cleaned up so it cannot be used later.
+    if (W.id && !opts.reconnect) {
+      const inst = await api("GET", `/api/instances/${W.id}`).catch(() => null);
+      if (inst && !inst.enrolled) await api("DELETE", `/api/instances/${W.id}`).catch(() => {});
+    }
+    opts.onCancel && opts.onCancel();
+  }
+
+  function typeStep() {
+    const choice = (v, title, tag, text, icon) => `
+      <label class="choice"><input type="radio" name="mode" value="${v}" ${W.mode === v ? "checked" : ""}>
+        <div><div class="t1">${title}${tag ? `<span class="tag">${tag}</span>` : ""}</div><div class="t2">${text}</div></div></label>`;
+    set(`
+      ${W.error ? `<p class="form-error">${esc(W.error)}</p>` : ""}
+      <div class="field"><label for="wn">Name</label><input id="wn" maxlength="60" placeholder="e.g. Home, Parents, Holiday house" value="${esc(W.name)}"></div>
+      <p style="margin:0 0 8px;font-weight:500">How does HassFleet reach this instance?</p>
+      <div class="choices">
+        ${choice("app", "Home Assistant app", "Recommended", "For Home Assistant OS and Supervised. Install the HassFleet Connector app; no token needed, no port forwarding.")}
+        ${choice("docker", "Docker container", "", "For Home Assistant Container. Run the connector next to it with a long-lived access token.")}
+        ${choice("direct", "Direct connection", "", "No connector. HassFleet connects to a URL you give (local or Nabu Casa) with a long-lived token. The URL must be reachable from here.")}
+      </div>`,
+      `${opts.inSetup ? `<button class="btn plain" data-w="skip">Skip for now</button>` : `<button class="btn plain" data-w="cancel">Cancel</button>`}
+       <button class="btn filled" data-w="next">Next</button>`);
+    $("#wn", opts.mount).focus();
+  }
+
+  function waitingRow() {
+    if (W.inst && W.inst.online && W.inst.status) {
+      return `<div class="waiting ok">${ic("ok")}<div><b>${esc(W.name)} is connected.</b> <span class="muted">Home Assistant ${esc(W.inst.status.version)}</span></div></div>`;
+    }
+    if (W.inst && W.inst.online) {
+      return `<div class="waiting"><div class="spinner"></div><div>Connected. Reading the first status…</div></div>`;
+    }
+    return `<div class="waiting"><div class="spinner"></div><div>Waiting for <b>${esc(W.name)}</b> to connect… <span class="muted">This updates by itself.</span></div></div>`;
+  }
+
+  function connectStep() {
+    const keyBox = `<div class="copybox"><span class="mono" id="wkey">${esc(W.key)}</span><button class="icon-btn sm" data-w="copy" aria-label="Copy connection key">${ic("copy", "s")}</button></div>`;
+    let steps;
+    if (W.mode === "app") {
+      steps = `
+      <ol class="steps">
+        <li><div>Add the HassFleet app repository to that Home Assistant.
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px"><a class="btn outlined" href="${ADD_REPO_LINK}" target="_blank" rel="noopener">${ic("open", "xs")}Add to my Home Assistant</a></div>
+          <div class="muted" style="margin-top:6px;font-size:12px">Or by hand: Settings › Apps › App store › ⋮ › Repositories, add <span class="mono">${esc(REPO_URL)}</span></div></div></li>
+        <li><div>Install <b>HassFleet Connector</b> from the app store.</div></li>
+        <li><div>Open the app's <b>Configuration</b> tab, paste this connection key, save, and start the app.${keyBox}
+          <div class="muted" style="margin-top:6px;font-size:12px">The key works once and expires in 7 days.</div></div></li>
+      </ol>`;
+    } else {
+      const compose = `services:
+  hassfleet-connector:
+    image: ghcr.io/miranoverhoef/hassfleet-connector:latest
+    restart: unless-stopped
+    environment:
+      HASSFLEET_KEY: "${W.key}"
+      HA_URL: "http://192.168.1.10:8123"
+      HA_TOKEN: "paste-your-long-lived-token"
+    volumes:
+      - ./hassfleet-connector:/data`;
+      steps = `
+      <ol class="steps">
+        <li><div>In that Home Assistant, open your profile › <b>Security</b> › <b>Long-lived access tokens</b> and create a token (the user must be an administrator).</div></li>
+        <li><div>Add this service to a Compose file on the same machine, fill in <b>HA_URL</b> and <b>HA_TOKEN</b>, and run <span class="mono">docker compose up -d</span>.
+          <div class="copybox"><span class="mono" id="wcompose">${esc(compose)}</span><button class="icon-btn sm" data-w="copy-compose" aria-label="Copy Compose file">${ic("copy", "s")}</button></div></div></li>
+      </ol>`;
+    }
+    const done = W.inst && W.inst.online && W.inst.status;
+    set(`${opts.reconnect ? `<p class="muted" style="margin-top:0">A new key for <b>${esc(W.name)}</b>. The current connection keeps working until the connector uses this key.</p>` : ""}
+      ${steps}<div id="wwait">${waitingRow()}</div>`,
+      `<button class="btn plain" data-w="cancel">${opts.inSetup ? "Back" : "Cancel"}</button>
+       <button class="btn filled" data-w="finish" ${done ? "" : "disabled"}>Continue</button>`);
+  }
+
+  function directStep() {
+    set(`
+      ${W.error ? `<p class="form-error">${esc(W.error)}</p>` : ""}
+      <ol class="steps">
+        <li><div>In that Home Assistant, open your profile › <b>Security</b> › <b>Long-lived access tokens</b> and create a token. Use an administrator account, otherwise Repairs stay empty.</div></li>
+        <li><div>Enter the address HassFleet can reach and paste the token.</div></li>
+      </ol>
+      <div class="field"><label for="wu">Home Assistant URL</label><input id="wu" placeholder="http://192.168.1.10:8123 or https://….ui.nabu.casa" value="${esc(W.url || "")}"></div>
+      <div class="field"><label for="wt">Long-lived access token</label><textarea id="wt" spellcheck="false"></textarea><span class="hint">Stored encrypted. You can revoke it in Home Assistant at any time.</span></div>
+      <div id="wwait"></div>`,
+      `<button class="btn plain" data-w="back">Back</button><button class="btn filled" data-w="connect">Connect</button>`);
+    $("#wu", opts.mount).focus();
+  }
+
+  function doneStep() {
+    stopWizardTimer();
+    const st = W.inst.status || {};
+    const ups = (st.updates || []).length, reps = (st.issues || []).length;
+    set(`
+      <div class="waiting ok">${ic("ok")}<div><b>${esc(W.name)} is connected.</b></div></div>
+      <div class="summary">
+        <div><span>Version</span>${esc(st.version || "–")}</div>
+        <div><span>Installation</span>${esc(st.install_type || "–")}</div>
+        <div><span>Updates</span>${ups ? `${ups} available` : "Up to date"}</div>
+        <div><span>Repairs</span>${reps || "None"}</div>
+      </div>`,
+      `<span></span><button class="btn filled" data-w="close">${opts.inSetup ? "Next" : "Finish"}</button>`);
+  }
+
+  function poll() {
+    stopWizardTimer();
+    const tick = async () => {
+      try {
+        const inst = await api("GET", `/api/instances/${W.id}`);
+        // For a new key on an existing instance, wait for a fresh connection.
+        if (opts.reconnect && inst.since && new Date(inst.since).getTime() < W.startedAt) inst.online = false;
+        W.inst = inst;
+        const box = $("#wwait", opts.mount);
+        if (box) box.innerHTML = waitingRow();
+        const fin = $("[data-w=finish]", opts.actions);
+        if (fin) fin.disabled = !(inst.online && inst.status);
+        if (W.mode === "direct" && (inst.status || inst.last_error)) {
+          if (inst.status) doneStep();
+          else if (box) box.innerHTML = `<p class="form-error">${esc(inst.last_error)}</p>`;
+        }
+      } catch (_) { /* keep waiting */ }
+    };
+    tick();
+    wizardTimer = setInterval(tick, 2000);
+  }
+
+  async function onAction(a) {
+    if (a === "cancel") return W.step === "connect" && opts.inSetup && !opts.reconnect ? (await cancelToType()) : cancel();
+    if (a === "skip") { stopWizardTimer(); return opts.onSkip && opts.onSkip(); }
+    if (a === "copy") return copyText(W.key);
+    if (a === "copy-compose") return copyText($("#wcompose", opts.mount).textContent);
+    if (a === "back") { W.step = "type"; W.error = ""; return typeStep(); }
+    if (a === "close") { stopWizardTimer(); return opts.onDone && opts.onDone(W.id); }
+    if (a === "finish") return doneStep();
+    if (a === "next") {
+      W.name = $("#wn", opts.mount).value.trim();
+      W.mode = (opts.mount.querySelector("input[name=mode]:checked") || {}).value || "app";
+      if (!W.name) { W.error = "Give the instance a name."; return typeStep(); }
+      W.error = "";
+      if (W.mode === "direct") { W.step = "direct"; return directStep(); }
+      try {
+        const r = await api("POST", "/api/instances", { name: W.name, mode: W.mode });
+        W.id = r.id; W.key = r.connection_key; W.step = "connect"; W.inst = null;
+        connectStep(); poll();
+      } catch (err) { W.error = err.message; typeStep(); }
+      return;
+    }
+    if (a === "connect") {
+      W.url = $("#wu", opts.mount).value.trim();
+      const token = $("#wt", opts.mount).value.trim();
+      const btn = $("[data-w=connect]", opts.actions);
+      btn.disabled = true; btn.textContent = "Connecting…";
+      try {
+        const r = await api("POST", "/api/instances", { name: W.name, mode: "direct", url: W.url, token });
+        W.id = r.id; W.error = "";
+        $("#wwait", opts.mount).innerHTML = `<div class="waiting"><div class="spinner"></div><div>Connected. Reading the first status…</div></div>`;
+        poll();
+      } catch (err) { W.error = err.message; directStep(); }
+    }
+  }
+
+  async function cancelToType() {
+    stopWizardTimer();
+    if (W.id) {
+      const inst = await api("GET", `/api/instances/${W.id}`).catch(() => null);
+      if (inst && !inst.enrolled) await api("DELETE", `/api/instances/${W.id}`).catch(() => {});
+    }
+    W.id = null; W.step = "type"; typeStep();
+  }
+
+  const handler = (e) => {
+    const b = e.target.closest("[data-w]");
+    if (b && (opts.mount.contains(b) || opts.actions.contains(b))) { e.preventDefault(); onAction(b.dataset.w); }
+  };
+  opts.mount.onclick = handler;
+  opts.actions.onclick = handler;
+
+  if (opts.reconnect) {
+    const inst = opts.reconnect;
+    W.name = inst.name; W.mode = inst.mode; W.id = inst.id;
+    api("POST", `/api/instances/${inst.id}/key`).then((r) => {
+      W.key = r.connection_key; W.step = "connect"; connectStep(); poll();
+    }).catch((err) => set(`<p class="form-error">${esc(err.message)}</p>`, `<button class="btn plain" data-w="cancel">Close</button>`));
+  } else {
+    typeStep();
+  }
+}
+
+// ---- dialogs and menus --------------------------------------------------------
+
+function openDialog(title, bodyHtml, actionsHtml) {
+  closeDialog();
+  const scrim = document.createElement("div");
+  scrim.className = "scrim";
+  scrim.id = "dialog";
+  scrim.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    <div class="dh"><h2 id="dlg-t">${title}</h2><button class="icon-btn" data-close aria-label="Close">${ic("close")}</button></div>
+    <div class="db" id="dlg-b">${bodyHtml}</div>
+    <div class="da" id="dlg-a">${actionsHtml || ""}</div></div>`;
+  document.body.appendChild(scrim);
+  return { body: $("#dlg-b"), actions: $("#dlg-a"), close: closeDialog, el: scrim };
+}
+function closeDialog() { stopWizardTimer(); const d = $("#dialog"); if (d) d.remove(); }
+
+function openAddWizard(reconnect) {
+  const d = openDialog(reconnect ? `New connection key` : "Add instance", "", "");
+  d.el.querySelector("[data-close]").onclick = () => { d.actions.querySelector("[data-w=cancel]")?.click() || closeDialog(); };
+  startWizard({
+    mount: d.body, actions: d.actions, reconnect,
+    onCancel: () => { closeDialog(); refreshAll(); },
+    onDone: (id) => { closeDialog(); S.selected = id; refreshAll(); },
+  });
+}
+
+function confirmDialog(title, text, okLabel, danger) {
+  return new Promise((resolve) => {
+    const d = openDialog(esc(title), `<p>${text}</p>`,
+      `<button class="btn plain" data-r="0">Cancel</button><button class="btn ${danger ? "danger" : "filled"}" data-r="1">${esc(okLabel)}</button>`);
+    d.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-r],[data-close]");
+      if (!b) return;
+      closeDialog();
+      resolve(b.dataset.r === "1");
+    });
+  });
+}
+
+function promptDialog(title, label, value) {
+  return new Promise((resolve) => {
+    const d = openDialog(esc(title), `<div class="field"><label for="pd">${esc(label)}</label><input id="pd" maxlength="60" value="${esc(value)}"></div>`,
+      `<button class="btn plain" data-r="0">Cancel</button><button class="btn filled" data-r="1">Save</button>`);
+    $("#pd").focus();
+    d.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-r],[data-close]");
+      if (!b) return;
+      const v = $("#pd").value;
+      closeDialog();
+      resolve(b.dataset.r === "1" ? v : null);
+    });
+  });
+}
+
+function closeMenu() { document.querySelectorAll(".popmenu").forEach((m) => m.remove()); }
+function openMenu(anchor, items) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "popmenu";
+  m.setAttribute("role", "menu");
+  m.innerHTML = items.map((it, i) => `<button role="menuitem" data-i="${i}" class="${it.danger ? "danger" : ""}">${ic(it.icon)}${esc(it.label)}</button>`).join("");
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.top = `${Math.min(r.bottom, window.innerHeight - m.offsetHeight - 8)}px`;
+  m.style.left = `${Math.max(8, r.right - m.offsetWidth)}px`;
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-i]");
+    if (b) { closeMenu(); items[+b.dataset.i].run(); }
+  });
+  setTimeout(() => document.addEventListener("click", closeMenu, { once: true }), 0);
+}
+
+// ---- shell ------------------------------------------------------------------------
+
+function counts() {
+  let updates = 0, repairs = 0, backups = 0, offline = 0;
+  for (const i of S.instances) {
+    if (i.status) { updates += i.status.updates.length; repairs += i.status.issues.length; }
+    if (i.backup_overdue) backups++;
+    if (!i.online) offline++;
+  }
+  return { updates, repairs, backups, offline };
+}
+
+const TITLES = { fleet: "Fleet", updates: "Updates", repairs: "Repairs", activity: "Activity", settings: "Settings" };
+
+function navHtml() {
+  const r = route(), c = counts();
+  const nav = (id, icon, label, badge) => `<a href="#/${id}" class="${r === id ? "sel" : ""}">${ic(icon)}<span class="lbl">${label}</span>${badge ? `<span class="badge">${badge}</span>` : ""}</a>`;
+  return `${nav("fleet", "fleet", "Fleet", c.offline ? `${c.offline} offline` : "")}
+        ${nav("updates", "update", "Updates", c.updates)}
+        ${nav("repairs", "wrench", "Repairs", c.repairs)}
+        ${nav("activity", "history", "Activity")}`;
+}
+
+function renderShell() {
+  const r = route();
+  app().innerHTML = `
+  <div class="shell ${S.navOpen ? "open" : ""}">
+    <aside class="sidebar">
+      <div class="menu"><button class="icon-btn" data-a="nav" aria-label="Toggle menu">${ic("menu")}</button><span class="title">HassFleet</span></div>
+      <nav class="nav" id="nav-main" aria-label="Main">${navHtml()}</nav>
+      <div class="foot nav">
+        <a href="#/settings" class="${r === "settings" ? "sel" : ""}">${ic("cog")}<span class="lbl">Settings</span></a>
+        <a href="#" data-a="logout">${ic("logout")}<span class="lbl">Log out</span></a>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" data-a="nav" aria-label="Open menu">${ic("menu")}</button>
+        <h1>${TITLES[r]}</h1>
+        ${r !== "settings" && r !== "activity" ? `<button class="icon-btn" data-a="check-all" aria-label="Check all instances now" title="Check all instances now">${ic("refresh")}</button>` : ""}
+      </header>
+      <div id="page"></div>
+    </div>
+  </div>`;
+  renderPage();
+}
+
+function renderPage() {
+  const page = $("#page");
+  if (!page) return;
+  const r = route();
+  if (r === "fleet") page.innerHTML = fleetPage();
+  else if (r === "updates") page.innerHTML = updatesPage();
+  else if (r === "repairs") page.innerHTML = repairsPage();
+  else if (r === "activity") page.innerHTML = activityPage();
+  else if (r === "settings") page.innerHTML = settingsPage();
+  const s = $("#fleet-search");
+  if (s && document.activeElement !== s) { s.value = S.filter; }
+}
+
+// ---- fleet page ---------------------------------------------------------------------
+
+function statusCell(i) {
+  if (i.mode !== "direct" && !i.enrolled) return `<span class="st warn">${ic("alert", "s")}Waiting for connector</span>`;
+  if (!i.online) return `<span class="st bad">${ic("offline", "s")}Offline</span>`;
+  if (i.last_error) return `<span class="st err">${ic("alert", "s")}Error</span>`;
+  if (i.updating) return `<span class="st warn">${ic("update", "s")}Updating</span>`;
+  return `<span class="st ok">${ic("ok", "s")}Online</span>`;
+}
+
+function subline(i) {
+  const st = i.status;
+  if (!st) return MODE_LABEL[i.mode] || "";
+  const t = st.install_type === "Home Assistant OS" ? "Home Assistant OS" : `Home Assistant ${st.install_type}`;
+  return st.machine ? `${t} · ${st.machine}` : t;
+}
+
+function fleetPage() {
+  const f = S.filter.toLowerCase();
+  const list = S.instances.filter((i) => !f || i.name.toLowerCase().includes(f));
+  if (!S.instances.length) {
+    return `<div class="content narrow"><div class="card"><h2>No instances yet</h2>
+      <div class="card-content"><p class="muted">Add your first Home Assistant. A short guide walks you through it.</p></div>
+      <div class="card-actions"><span></span><div class="right"><button class="btn filled" data-a="add">${ic("plus", "xs")}Add instance</button></div></div></div></div>`;
+  }
+  const rows = list.map((i) => {
+    const st = i.status;
+    const ups = st ? st.updates.length : null, reps = st ? st.issues.length : null;
+    let backup = "–";
+    if (st && st.backup.available) backup = st.backup.last_backup ? ago(st.backup.last_backup) : "None";
+    else if (st) backup = "Not available";
+    return `<tr class="${i.id === S.selected ? "sel" : ""}" data-a="select" data-id="${esc(i.id)}">
+      <th scope="row"><div>${esc(i.name)}</div><div class="cell-2">${esc(subline(i))}</div></th>
+      <td>${statusCell(i)}</td>
+      <td>${st ? esc(st.version) : "–"}</td>
+      <td>${ups === null ? `<span class="muted">Unknown</span>` : ups ? `<span class="link-strong">${ups} available</span>` : `<span class="muted">Up to date</span>`}</td>
+      <td>${reps === null ? `<span class="muted">–</span>` : reps ? `<span class="st err">${ic("alert", "s")}${reps}</span>` : `<span class="muted">0</span>`}</td>
+      <td class="${i.backup_overdue ? "err-text" : ""}">${esc(backup)}</td>
+      <td class="muted">${esc(MODE_LABEL[i.mode] || i.mode)}${!i.online && i.last_ok ? ` · seen ${esc(ago(i.last_ok))}` : ""}</td>
+      <td><button class="icon-btn sm" data-a="row-menu" data-id="${esc(i.id)}" aria-label="Actions for ${esc(i.name)}">${ic("dots")}</button></td>
+    </tr>`;
+  }).join("");
+  const sel = S.instances.find((i) => i.id === S.selected);
+  return `
+    <div class="toolbar">
+      <label class="search">${ic("magnify", "s")}<input id="fleet-search" type="search" placeholder="Search ${S.instances.length} instance${S.instances.length === 1 ? "" : "s"}" aria-label="Search instances"></label>
+      <button class="btn filled" data-a="add">${ic("plus", "xs")}Add instance</button>
+    </div>
+    <div class="table-wrap"><table class="dt">
+      <thead><tr>
+        <th scope="col" style="width:22%">Instance</th><th scope="col" style="width:12%">Status</th>
+        <th scope="col" style="width:12%">Version</th><th scope="col" style="width:12%">Updates</th>
+        <th scope="col" style="width:9%">Repairs</th><th scope="col" style="width:12%">Last backup</th>
+        <th scope="col" style="width:14%">Connection</th><th scope="col" style="width:7%"><span hidden>Actions</span></th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="8" class="muted">No instance matches "${esc(S.filter)}".</td></tr>`}</tbody>
+    </table></div>
+    ${sel ? `<div class="content" style="padding-top:24px">${detailCards(sel)}</div>` : ""}`;
+}
+
+function updatesCard(i, titlePrefix) {
+  const st = i.status;
+  const unpicked = S.pickedUpdates[i.id] || new Set();
+  const title = `${titlePrefix ? esc(i.name) + " · " : ""}Updates`;
+  if (!st) {
+    return `<section class="card wide"><h2>${title}</h2><div class="empty">${i.online ? "Reading status…" : "Shown again when the instance is online."}</div></section>`;
+  }
+  if (!st.updates.length) {
+    return `<section class="card wide"><h2>${title}</h2><div class="li short"><span class="avatar-ic blue">${ic("ok")}</span><div class="txt"><div class="t1">Everything is up to date</div><div class="t2">Checked ${esc(ago(st.checked_at))}</div></div></div></section>`;
+  }
+  const iconFor = { core: "chip", os: "fleet", supervisor: "fleet", app: "pkg", other: "puzzle" };
+  const kindLabel = { core: "Core", os: "Operating system", supervisor: "Supervisor", app: "App", other: "Integration or device" };
+  const items = st.updates.map((u) => `
+    <label class="li">
+      <input type="checkbox" data-a="pick" data-id="${esc(i.id)}" data-e="${esc(u.entity_id)}" ${unpicked.has(u.entity_id) ? "" : "checked"} ${u.can_install && !u.in_progress ? "" : "disabled"} aria-label="Select ${esc(u.title)}">
+      <span class="avatar-ic ${u.kind === "core" || u.kind === "os" ? "blue" : ""}">${ic(iconFor[u.kind] || "puzzle")}</span>
+      <div class="txt"><div class="t1">${esc(u.title)} ${esc(u.latest)}</div>
+        <div class="t2">${esc(kindLabel[u.kind] || "")} · installed ${esc(u.installed || "?")}${u.kind === "os" ? " · reboots" : ""}${u.in_progress ? " · <b>installing…</b>" : ""}${u.release_url && /^https:\/\//.test(u.release_url) ? ` · <a href="${esc(u.release_url)}" target="_blank" rel="noopener">release notes</a>` : ""}</div></div>
+    </label>`).join("");
+  const n = st.updates.filter((u) => u.can_install && !u.in_progress && !unpicked.has(u.entity_id)).length;
+  return `<section class="card wide"><h2>${title}</h2>${items}
+    <div class="card-actions">
+      <div class="switch-row"><button class="switch" role="switch" aria-checked="${S.backupFirst}" aria-label="Back up first" data-a="backup-toggle"></button><span>Back up first</span></div>
+      <div class="right"><button class="btn filled" data-a="install" data-id="${esc(i.id)}" ${n && i.online && !i.updating ? "" : "disabled"}>${i.updating ? "Updating…" : `Update selected (${n})`}</button></div>
+    </div></section>`;
+}
+
+function repairsCard(i, titlePrefix) {
+  const st = i.status;
+  const title = `${titlePrefix ? esc(i.name) + " · " : ""}Repairs`;
+  if (!st) return `<section class="card"><h2>${title}</h2><div class="empty">No data yet.</div></section>`;
+  if (!st.issues.length) return `<section class="card"><h2>${title}</h2><div class="li short"><span class="avatar-ic blue">${ic("ok")}</span><div class="txt"><div class="t1">No repairs</div></div></div></section>`;
+  return `<section class="card"><h2>${title}</h2>${st.issues.map((is) => `
+    <div class="li"><span class="avatar-ic red">${ic("alert")}</span>
+      <div class="txt"><div class="t1">${esc(is.title)}</div><div class="t2">${esc(is.domain)}${is.severity ? " · " + esc(is.severity) : ""}${is.learn_more_url && /^https:\/\//.test(is.learn_more_url) ? ` · <a href="${esc(is.learn_more_url)}" target="_blank" rel="noopener">learn more</a>` : ""}</div></div></div>`).join("")}
+    <div class="card-actions"><span class="muted">Fix these in Home Assistant under Settings › Repairs.</span></div></section>`;
+}
+
+function infoCard(i) {
+  const st = i.status;
+  const row = (k, v) => `<div class="li short"><div class="txt"><div class="t2">${k}</div><div>${v}</div></div></div>`;
+  let backup = "–";
+  if (st && st.backup.available) backup = st.backup.last_backup ? `${esc(ago(st.backup.last_backup))} · ${st.backup.count} stored` : "No backups";
+  else if (st) backup = "Not available on this installation";
+  return `<section class="card"><h2>${esc(i.name)}</h2>
+    ${row("Connection", `${esc(MODE_LABEL[i.mode] || i.mode)}${i.connector_version ? ` · connector ${esc(i.connector_version)}` : ""}${i.url ? ` · <span class="mono">${esc(i.url)}</span>` : ""}`)}
+    ${row("Last checked", st ? esc(ago(st.checked_at)) : "Never")}
+    ${row("Last backup", `<span class="${i.backup_overdue ? "err-text" : ""}">${backup}</span>`)}
+    ${i.last_error ? row("Problem", `<span class="err-text">${esc(i.last_error)}</span>`) : ""}
+    ${st && st.warnings && st.warnings.length ? row("Note", esc(st.warnings.join(" "))) : ""}
+    <div class="card-actions"><span></span><div class="right">
+      <button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>
+      ${i.mode !== "direct" ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
+    </div></div></section>`;
+}
+
+function detailCards(i) {
+  return `<div class="cards">${updatesCard(i)}${repairsCard(i)}</div><div class="cards">${infoCard(i)}</div>`;
+}
+
+// ---- other pages ------------------------------------------------------------------------
+
+function updatesPage() {
+  const withUpdates = S.instances.filter((i) => i.status && i.status.updates.length);
+  if (!withUpdates.length) return `<div class="content narrow"><div class="card"><div class="li short"><span class="avatar-ic blue">${ic("ok")}</span><div class="txt"><div class="t1">Everything is up to date</div><div class="t2">Across ${S.instances.length} instance${S.instances.length === 1 ? "" : "s"}</div></div></div></div></div>`;
+  return `<div class="content narrow">${withUpdates.map((i) => `<div class="cards">${updatesCard(i, true)}</div>`).join("")}</div>`;
+}
+
+function repairsPage() {
+  const withIssues = S.instances.filter((i) => i.status && i.status.issues.length);
+  if (!withIssues.length) return `<div class="content narrow"><div class="card"><div class="li short"><span class="avatar-ic blue">${ic("ok")}</span><div class="txt"><div class="t1">No repairs</div><div class="t2">Nothing needs fixing right now</div></div></div></div></div>`;
+  return `<div class="content narrow">${withIssues.map((i) => `<div class="cards">${repairsCard(i, true)}</div>`).join("")}</div>`;
+}
+
+function activityPage() {
+  if (!S.events.length) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Nothing has happened yet.</div></div></div>`;
+  return `<div class="content narrow"><div class="card">${S.events.slice(0, 200).map((e) => `
+    <div class="li short"><span class="avatar-ic ${e.level === "info" ? "blue" : "red"}">${ic(e.level === "info" ? "history" : "alert")}</span>
+      <div class="txt"><div>${e.instance ? `<b>${esc(e.instance)}</b> · ` : ""}${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}</div></div></div>`).join("")}</div></div>`;
+}
+
+function settingsPage() {
+  const s = S.settings;
+  if (!s) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Loading…</div></div></div>`;
+  return `<div class="content narrow">
+    <form class="card" id="set-form"><h2>Connectors</h2><div class="card-content">
+      <div class="field"><label for="pa">Connector address (host:port)</label><input id="pa" value="${esc(s.public_address)}"><span class="hint">Where connectors dial in. Used in new connection keys.</span></div>
+      <div class="field"><label for="ps">Check every (seconds)</label><input id="ps" type="number" min="30" max="3600" value="${esc(s.poll_seconds)}"></div>
+      <div class="field"><label for="bd">Warn when the last backup is older than (days)</label><input id="bd" type="number" min="1" max="90" value="${esc(s.backup_days)}"></div>
+      <p class="muted" style="font-size:12px">Certificate fingerprint: <span class="mono">${esc(s.fingerprint)}</span></p>
+    </div><div class="card-actions"><span class="muted">HassFleet ${esc(s.version)}</span><div class="right"><button class="btn filled" type="submit">Save</button></div></div></form>
+    <form class="card" id="pw-form"><h2>Password</h2><div class="card-content">
+      <input type="text" autocomplete="username" value="${esc(s.username)}" hidden>
+      <div class="field"><label for="pc">Current password</label><input id="pc" type="password" autocomplete="current-password"></div>
+      <div class="field"><label for="pn">New password</label><input id="pn" type="password" autocomplete="new-password"><span class="hint">At least 10 characters. Other sessions are logged out.</span></div>
+    </div><div class="card-actions"><span></span><div class="right"><button class="btn filled" type="submit">Change password</button></div></div></form>
+  </div>`;
+}
+
+// ---- events ------------------------------------------------------------------------------
+
+async function refreshAll() {
+  try {
+    await loadInstances();
+    if (route() === "activity") S.events = await api("GET", "/api/events");
+  } catch (_) { /* shown on next render */ }
+  if (!S.me || !S.me.logged_in || !S.me.setup_done || $("#dialog")) return;
+  if ($(".shell")) {
+    $("#nav-main").innerHTML = navHtml();
+    renderPage();
+  } else {
+    renderShell();
+  }
+}
+
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-a]");
+  if (!el || el.closest(".popmenu")) return;
+  const a = el.dataset.a, id = el.dataset.id;
+  const inst = id ? S.instances.find((i) => i.id === id) : null;
+  if (a === "pick") {
+    const set = S.pickedUpdates[id] || (S.pickedUpdates[id] = new Set());
+    if (el.checked) set.delete(el.dataset.e); else set.add(el.dataset.e);
+    return renderPage();
+  }
+  e.preventDefault();
+  switch (a) {
+    case "nav": S.navOpen = !S.navOpen; $(".shell")?.classList.toggle("open", S.navOpen); break;
+    case "logout": await api("POST", "/api/logout").catch(() => {}); S.me.logged_in = false; render(); break;
+    case "add": openAddWizard(); break;
+    case "select": if (e.target.closest("button")) break; S.selected = id; renderPage(); break;
+    case "backup-toggle": S.backupFirst = !S.backupFirst; renderPage(); break;
+    case "check-all": {
+      toast("Checking all instances…");
+      await Promise.all(S.instances.map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch(() => {})));
+      refreshAll();
+      break;
+    }
+    case "refresh": {
+      el.disabled = true; el.textContent = "Checking…";
+      await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message));
+      refreshAll();
+      break;
+    }
+    case "rekey": if (inst) openAddWizard(inst); break;
+    case "install": {
+      if (!inst || !inst.status) break;
+      const unpicked = S.pickedUpdates[id] || new Set();
+      const ids = inst.status.updates.filter((u) => u.can_install && !u.in_progress && !unpicked.has(u.entity_id)).map((u) => u.entity_id);
+      const names = inst.status.updates.filter((u) => ids.includes(u.entity_id)).map((u) => esc(u.title)).join(", ");
+      const reboot = inst.status.updates.some((u) => ids.includes(u.entity_id) && (u.kind === "os" || u.kind === "core"));
+      const ok = await confirmDialog(`Update ${inst.name}?`,
+        `${names}.${S.backupFirst ? " A backup is made first where possible." : ""}${reboot ? " Home Assistant restarts during this update." : ""}`, "Update");
+      if (!ok) break;
+      try { await api("POST", `/api/instances/${id}/install`, { entity_ids: ids, backup: S.backupFirst }); toast(`Updating ${inst.name}…`); }
+      catch (err) { toast(err.message); }
+      refreshAll();
+      break;
+    }
+    case "row-menu": {
+      if (!inst) break;
+      S.selected = id;
+      const items = [
+        { icon: "refresh", label: "Check now", run: async () => { await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message)); refreshAll(); } },
+        { icon: "cog", label: "Rename", run: async () => {
+          const name = await promptDialog("Rename instance", "Name", inst.name);
+          if (name !== null) { await api("PATCH", `/api/instances/${id}`, { name }).catch((err) => toast(err.message)); refreshAll(); }
+        } },
+      ];
+      if (inst.mode !== "direct") items.push({ icon: "lan", label: "New connection key", run: () => openAddWizard(inst) });
+      items.push({ icon: "close", label: "Remove", danger: true, run: async () => {
+        const ok = await confirmDialog(`Remove ${inst.name}?`, "HassFleet stops watching this instance and its connector is disconnected. You can add it again later with a new key.", "Remove", true);
+        if (ok) { await api("DELETE", `/api/instances/${id}`).catch((err) => toast(err.message)); refreshAll(); }
+      } });
+      renderPage();
+      openMenu(el, items);
+      break;
+    }
+  }
+});
+
+document.addEventListener("input", (e) => {
+  if (e.target.id === "fleet-search") {
+    S.filter = e.target.value;
+    const pos = e.target.selectionStart;
+    renderPage();
+    const s = $("#fleet-search");
+    s.focus(); s.setSelectionRange(pos, pos);
+  }
+});
+
+document.addEventListener("submit", async (e) => {
+  if (e.target.id === "set-form") {
+    e.preventDefault();
+    try {
+      await api("PUT", "/api/settings", { public_address: $("#pa").value, poll_seconds: +$("#ps").value, backup_days: +$("#bd").value });
+      S.settings = await api("GET", "/api/settings");
+      toast("Settings saved");
+    } catch (err) { toast(err.message); }
+  }
+  if (e.target.id === "pw-form") {
+    e.preventDefault();
+    try {
+      await api("POST", "/api/password", { current: $("#pc").value, new: $("#pn").value });
+      toast("Password changed");
+      $("#pc").value = ""; $("#pn").value = "";
+    } catch (err) { toast(err.message); }
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#dialog")) $("#dialog [data-close]")?.click();
+});
+
+window.addEventListener("hashchange", async () => {
+  S.navOpen = false;
+  if (route() === "settings") S.settings = await api("GET", "/api/settings").catch(() => null);
+  if (route() === "activity") S.events = await api("GET", "/api/events").catch(() => []);
+  if (S.me && S.me.logged_in && S.me.setup_done) renderShell();
+});
+
+// Keep the fleet fresh while the page is open.
+setInterval(() => {
+  if (document.hidden || !S.me || !S.me.logged_in || !S.me.setup_done) return;
+  if ($("#dialog") || $(".popmenu") || document.activeElement?.closest("form")) return;
+  refreshAll();
+}, 15000);
+
+(async function boot() {
+  try {
+    await loadMe();
+    if (S.me.logged_in && S.me.setup_done) {
+      await loadInstances();
+      if (route() === "settings") S.settings = await api("GET", "/api/settings");
+      if (route() === "activity") S.events = await api("GET", "/api/events");
+    }
+    render();
+  } catch (err) {
+    app().innerHTML = `<div class="boot">Cannot reach HassFleet: ${esc(err.message)}</div>`;
+  }
+})();

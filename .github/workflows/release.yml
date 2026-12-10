@@ -1,0 +1,62 @@
+name: Release
+
+# Push a tag like v0.1.0. The tag must match the version in both app
+# config.yaml files, because Home Assistant pulls the image tag that matches
+# the app version.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check versions
+        id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for f in hassfleet/config.yaml hassfleet-connector/config.yaml; do
+            got=$(grep '^version:' "$f" | tr -d '" ' | cut -d: -f2)
+            test "$got" = "$v" || (echo "$f has version $got, tag is $v" && exit 1)
+          done
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Manager image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: manager
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.v.outputs.version }}
+          push: true
+          tags: |
+            ghcr.io/miranoverhoef/hassfleet:${{ steps.v.outputs.version }}
+            ghcr.io/miranoverhoef/hassfleet:latest
+          labels: org.opencontainers.image.source=https://github.com/MiranoVerhoef/HassFleet
+      - name: Connector image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: connector
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.v.outputs.version }}
+          push: true
+          tags: |
+            ghcr.io/miranoverhoef/hassfleet-connector:${{ steps.v.outputs.version }}
+            ghcr.io/miranoverhoef/hassfleet-connector:latest
+          labels: org.opencontainers.image.source=https://github.com/MiranoVerhoef/HassFleet
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --title "HassFleet $GITHUB_REF_NAME" --notes-file CHANGELOG.md --verify-tag

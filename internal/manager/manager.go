@@ -1,0 +1,395 @@
+// Package manager is the HassFleet manager: the control port connectors dial
+// into, the status poller, and the web dashboard with its JSON API.
+package manager
+
+import (
+	"context"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/yamux"
+
+	"github.com/MiranoVerhoef/HassFleet/internal/ha"
+	"github.com/MiranoVerhoef/HassFleet/internal/proto"
+)
+
+// Config is set from flags or environment.
+type Config struct {
+	DataDir     string
+	HTTPAddr    string // dashboard, e.g. :8080
+	ControlAddr string // connectors, e.g. :7443
+	Version     string
+}
+
+// live is what the manager knows right now about one instance.
+type live struct {
+	sess             *yamux.Session
+	since            time.Time
+	remote           string
+	connectorVersion string
+	hostname         string
+
+	status    *ha.Status
+	lastOK    time.Time
+	lastError string
+	updating  time.Time
+}
+
+// Event is one line in the activity log.
+type Event struct {
+	At       time.Time `json:"at"`
+	Level    string    `json:"level"` // info, warning, error
+	Instance string    `json:"instance,omitempty"`
+	Text     string    `json:"text"`
+}
+
+// Manager ties everything together.
+type Manager struct {
+	cfg         Config
+	store       *Store
+	cert        tls.Certificate
+	fingerprint string
+
+	mu     sync.Mutex
+	live   map[string]*live
+	events []Event
+
+	sessions *sessions
+}
+
+// New opens the data directory and prepares the manager.
+func New(cfg Config) (*Manager, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	st, err := openStore(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	cert, fp, err := loadOrCreateCert(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{cfg: cfg, store: st, cert: cert, fingerprint: fp, live: map[string]*live{}, sessions: newSessions()}
+	if raw, err := os.ReadFile(filepath.Join(cfg.DataDir, "events.json")); err == nil {
+		_ = json.Unmarshal(raw, &m.events)
+	}
+	return m, nil
+}
+
+// Run starts the control port, poller and dashboard; it returns on error.
+func (m *Manager) Run() error {
+	errc := make(chan error, 2)
+	go func() { errc <- m.serveControl() }()
+	go func() { errc <- m.serveHTTP() }()
+	go m.pollLoop()
+	log.Printf("control port %s, certificate fingerprint %s", m.cfg.ControlAddr, m.fingerprint)
+	return <-errc
+}
+
+func (m *Manager) event(level, instance, text string) {
+	m.mu.Lock()
+	m.events = append(m.events, Event{At: time.Now().UTC(), Level: level, Instance: instance, Text: text})
+	if len(m.events) > 500 {
+		m.events = m.events[len(m.events)-500:]
+	}
+	raw, _ := json.Marshal(m.events)
+	m.mu.Unlock()
+	_ = os.WriteFile(filepath.Join(m.cfg.DataDir, "events.json"), raw, 0o600)
+	log.Printf("[%s] %s %s", level, instance, text)
+}
+
+func (m *Manager) getLive(id string) *live {
+	l := m.live[id]
+	if l == nil {
+		l = &live{}
+		m.live[id] = l
+	}
+	return l
+}
+
+// ---- control port -------------------------------------------------------
+
+func (m *Manager) serveControl() error {
+	ln, err := tls.Listen("tcp", m.cfg.ControlAddr, &tls.Config{
+		Certificates: []tls.Certificate{m.cert},
+		MinVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		return err
+	}
+	return m.serveControlOn(ln)
+}
+
+// serveControlOn accepts connectors on an existing TLS listener.
+func (m *Manager) serveControlOn(ln net.Listener) error {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		go m.handleConnector(conn)
+	}
+}
+
+func (m *Manager) handleConnector(conn net.Conn) {
+	remote := conn.RemoteAddr().String()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	sess, err := yamux.Server(conn, yamux.DefaultConfig())
+	if err != nil {
+		conn.Close()
+		return
+	}
+	stream, err := sess.Accept()
+	if err != nil {
+		sess.Close()
+		return
+	}
+	var hello proto.Hello
+	if err := proto.Read(stream, &hello); err != nil {
+		sess.Close()
+		return
+	}
+	welcome, name := m.authorize(hello)
+	_ = proto.Write(stream, welcome)
+	stream.Close()
+	if !welcome.OK {
+		m.event("warning", "", "Connector refused from "+remote+": "+welcome.Error)
+		time.Sleep(100 * time.Millisecond)
+		sess.Close()
+		return
+	}
+	_ = conn.SetDeadline(time.Time{})
+
+	m.mu.Lock()
+	l := m.getLive(hello.InstanceID)
+	old := l.sess
+	l.sess, l.since, l.remote = sess, time.Now().UTC(), remote
+	l.connectorVersion, l.hostname = hello.Version, hello.Hostname
+	m.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
+	m.event("info", name, "Connector connected from "+remote)
+	go m.refresh(hello.InstanceID)
+
+	<-sess.CloseChan()
+	m.mu.Lock()
+	if l.sess == sess {
+		l.sess = nil
+		m.mu.Unlock()
+		m.event("warning", name, "Connector disconnected")
+		return
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) authorize(h proto.Hello) (proto.Welcome, string) {
+	if h.Protocol != proto.ProtocolVersion {
+		return proto.Welcome{Error: "connector and manager versions do not match; update both"}, ""
+	}
+	var w proto.Welcome
+	var name string
+	err := m.store.Update(func(d *Data) error {
+		in := d.instance(h.InstanceID)
+		if in == nil || in.Mode == "direct" {
+			return errors.New("unknown instance (was it removed?)")
+		}
+		name = in.Name
+		switch {
+		case h.Code != "":
+			if in.CodeHash == "" || time.Now().After(in.CodeExpires) {
+				return errors.New("this connection key was already used or has expired")
+			}
+			if subtle.ConstantTimeCompare([]byte(hashToken(h.Code)), []byte(in.CodeHash)) != 1 {
+				return errors.New("wrong connection key")
+			}
+			tok := randomToken(32)
+			in.TokenHash, in.CodeHash, in.Enrolled = hashToken(tok), "", true
+			if h.Mode == "app" || h.Mode == "docker" {
+				in.Mode = h.Mode
+			}
+			w.Token = tok
+		case h.Token != "":
+			if in.TokenHash == "" || subtle.ConstantTimeCompare([]byte(hashToken(h.Token)), []byte(in.TokenHash)) != 1 {
+				return errors.New("token revoked; create a new connection key")
+			}
+		default:
+			return errors.New("no credentials")
+		}
+		return nil
+	})
+	if err != nil {
+		return proto.Welcome{Error: err.Error()}, name
+	}
+	w.OK, w.Name = true, name
+	if w.Token != "" {
+		m.event("info", name, "Connector enrolled")
+	}
+	return w, name
+}
+
+// call sends one request to a connected connector.
+func (m *Manager) call(id string, req proto.Request, timeout time.Duration) (*proto.Response, error) {
+	m.mu.Lock()
+	var sess *yamux.Session
+	if l := m.live[id]; l != nil {
+		sess = l.sess
+	}
+	m.mu.Unlock()
+	if sess == nil {
+		return nil, errors.New("instance is offline")
+	}
+	stream, err := sess.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer stream.Close()
+	_ = stream.SetDeadline(time.Now().Add(timeout))
+	if err := proto.Write(stream, req); err != nil {
+		return nil, err
+	}
+	var resp proto.Response
+	if err := proto.Read(stream, &resp); err != nil {
+		return nil, err
+	}
+	if !resp.OK {
+		return &resp, errors.New(resp.Error)
+	}
+	return &resp, nil
+}
+
+// directClient returns a Home Assistant client for a direct-mode instance.
+func (m *Manager) directClient(in Instance) (*ha.Client, error) {
+	tok, err := m.store.open(in.EncToken)
+	if err != nil {
+		return nil, err
+	}
+	return ha.New(in.URL, tok), nil
+}
+
+// ---- polling ------------------------------------------------------------
+
+func (m *Manager) pollLoop() {
+	for {
+		var every int
+		var ids []string
+		m.store.View(func(d *Data) {
+			every = d.PollSeconds
+			for _, in := range d.Instances {
+				ids = append(ids, in.ID)
+			}
+		})
+		for _, id := range ids {
+			go m.refresh(id)
+		}
+		if every < 30 {
+			every = 30
+		}
+		time.Sleep(time.Duration(every) * time.Second)
+	}
+}
+
+// refresh fetches the current status of one instance.
+func (m *Manager) refresh(id string) {
+	var in Instance
+	var found bool
+	m.store.View(func(d *Data) {
+		if p := d.instance(id); p != nil {
+			in, found = *p, true
+		}
+	})
+	if !found {
+		return
+	}
+	var st *ha.Status
+	var err error
+	if in.Mode == "direct" {
+		var c *ha.Client
+		if c, err = m.directClient(in); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			st, err = c.Status(ctx)
+			cancel()
+		}
+	} else {
+		var resp *proto.Response
+		if resp, err = m.call(id, proto.Request{Op: proto.OpStatus}, 100*time.Second); err == nil {
+			st = resp.Status
+		}
+	}
+	m.mu.Lock()
+	l := m.getLive(id)
+	if err != nil {
+		if in.Mode == "direct" || l.sess != nil {
+			l.lastError = err.Error()
+		}
+	} else if st != nil {
+		l.status, l.lastOK, l.lastError = st, time.Now().UTC(), ""
+	}
+	m.mu.Unlock()
+}
+
+// install starts updates on an instance and refreshes a few times after.
+func (m *Manager) install(id string, entityIDs []string, backup bool) error {
+	var in Instance
+	var found bool
+	m.store.View(func(d *Data) {
+		if p := d.instance(id); p != nil {
+			in, found = *p, true
+		}
+	})
+	if !found {
+		return errors.New("unknown instance")
+	}
+	if len(entityIDs) == 0 {
+		return errors.New("select at least one update")
+	}
+	if in.Mode == "direct" {
+		c, err := m.directClient(in)
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := c.Install(context.Background(), entityIDs, backup); err != nil {
+				m.event("error", in.Name, "Update failed: "+err.Error())
+			}
+		}()
+	} else if _, err := m.call(id, proto.Request{Op: proto.OpInstall, EntityIDs: entityIDs, Backup: backup}, 30*time.Second); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.getLive(id).updating = time.Now().UTC()
+	m.mu.Unlock()
+	what := "update"
+	if len(entityIDs) > 1 {
+		what = "updates"
+	}
+	note := ""
+	if backup {
+		note = ", backup first"
+	}
+	m.event("info", in.Name, "Started "+itoa(len(entityIDs))+" "+what+note)
+	go func() {
+		for _, d := range []time.Duration{20, 40, 60, 120, 180, 300, 600} {
+			time.Sleep(d * time.Second)
+			m.refresh(id)
+		}
+		m.mu.Lock()
+		m.getLive(id).updating = time.Time{}
+		m.mu.Unlock()
+	}()
+	return nil
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}

@@ -1,0 +1,4 @@
+configuration:
+  connection_key:
+    name: Connection key
+    description: The key from HassFleet's Add instance wizard (starts with hfk1_).

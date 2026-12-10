@@ -1,0 +1,92 @@
+# HassFleet
+
+Manage all your Home Assistant instances from one screen: which ones are
+online, which updates are waiting, open Repairs and the last backup, with an
+Update button. The dashboard follows Home Assistant's own look.
+
+Instances connect **out** to HassFleet, so they need no port forwarding. Only
+the manager needs one reachable port.
+
+```
+ Home Assistant ── HassFleet Connector ──┐
+ Home Assistant ── HassFleet Connector ──┼── outbound TLS ──▶ HassFleet manager ◀── you
+ Home Assistant ◀── direct (URL+token) ──┘                    (port 7443)        (port 8080)
+```
+
+## Install the manager
+
+Pick one.
+
+**Docker Compose**
+
+```yaml
+services:
+  hassfleet:
+    image: ghcr.io/miranoverhoef/hassfleet:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"   # dashboard (keep on your LAN or behind a reverse proxy)
+      - "7443:7443"   # connectors dial in here
+    volumes:
+      - ./hassfleet:/data
+```
+
+**As an app on one main Home Assistant**: add this repository to the app
+store (Settings › Apps › App store › ⋮ › Repositories, add
+`https://github.com/MiranoVerhoef/HassFleet`) and install **HassFleet**.
+
+Open the dashboard and follow the guided setup: create the admin account, set
+the address connectors use, and add your first instance.
+
+## Add an instance
+
+Click **Add instance**. The guide offers three ways:
+
+| Way | For | Needs |
+|---|---|---|
+| Home Assistant app | Home Assistant OS, Supervised | The **HassFleet Connector** app and the connection key. No token. |
+| Docker container | Home Assistant Container | The connector container, the key and a long-lived token |
+| Direct connection | Anything HassFleet can reach | The instance URL (local or Nabu Casa) and a long-lived token |
+
+The guide waits and checks every two seconds until the instance is online.
+
+## What works where
+
+| | HA OS / Supervised | Container | Direct |
+|---|---|---|---|
+| Status, version, Repairs | yes | yes | yes |
+| Core, OS and app updates | yes | Core via new image | as the instance |
+| HACS and device firmware updates | yes | yes | yes |
+| Backups | yes | yes (HA 2025.1+) | yes |
+
+## Security
+
+- The connector answers only a fixed list of requests: read status, install
+  the updates you selected. It cannot control devices, change configuration
+  or call other services, so even a compromised manager cannot take over an
+  instance.
+- Connectors pin the manager's self-signed certificate (its fingerprint is
+  part of the connection key). A connection key works once and expires after
+  7 days; the connector then uses its own token, which you can revoke by
+  removing the instance.
+- Direct-mode tokens are stored encrypted.
+- The dashboard needs a login. Put it behind HTTPS (for example Zoraxy) if you
+  open it from outside your home. The dashboard port does not need to be
+  exposed for connectors.
+
+## Development
+
+```sh
+go test ./...
+HASSFLEET_DATA=./data go run ./cmd/manager
+HASSFLEET_DATA=./data/c HASSFLEET_KEY=hfk1_... HA_URL=http://ha:8123 HA_TOKEN=... go run ./cmd/connector
+```
+
+The tunnel design (connectors dialling out over TLS, one multiplexed link,
+one-time enrollment) follows [Zoraxy-Relay](https://github.com/MiranoVerhoef/Zoraxy-Relay).
+
+Not affiliated with Home Assistant or Nabu Casa.
+
+## License
+
+MIT

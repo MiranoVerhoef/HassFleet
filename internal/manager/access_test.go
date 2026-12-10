@@ -169,6 +169,16 @@ func TestUsersGroupsAndRights(t *testing.T) {
 	if code, _, _ := call("PATCH", "/api/instances/"+shop, jul, map[string]string{"name": "Main shop"}); code != 200 {
 		t.Fatalf("rename with manage: %d", code)
 	}
+	// The address to open Home Assistant, set by someone who manages it.
+	if code, _, _ := call("PATCH", "/api/instances/"+shop, jul, map[string]string{"open_url": "javascript:alert(1)"}); code != 400 {
+		t.Fatalf("open_url accepts a non-web address: %d", code)
+	}
+	if code, _, _ := call("PATCH", "/api/instances/"+shop, jul, map[string]string{"open_url": "https://shop.example.nl:8123/"}); code != 200 {
+		t.Fatalf("set open_url: %d", code)
+	}
+	if code, out, _ := call("GET", "/api/instances/"+shop, jul, nil); code != 200 || out["open_url"] != "https://shop.example.nl:8123" {
+		t.Fatalf("open_url not shown: %d %v", code, out["open_url"])
+	}
 	if code, _, _ := call("PATCH", "/api/instances/"+shop, jul, map[string]string{"group": famID}); code != 403 {
 		t.Fatalf("move group as user: %d", code)
 	}

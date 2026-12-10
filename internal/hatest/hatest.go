@@ -22,6 +22,14 @@ type Fake struct {
 	installed []map[string]any
 	notified  []map[string]any
 	checks    []string
+	skipped   map[string]bool
+}
+
+// Skipped returns whether update.skip was called for the entity.
+func (s *Fake) Skipped(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.skipped[id]
 }
 
 // Checks returns the update checks so far: "store" for an app store reload,
@@ -52,10 +60,12 @@ func (s *Fake) Installed() []map[string]any {
 	return append([]map[string]any(nil), s.installed...)
 }
 
-func states() []map[string]any {
+func (s *Fake) states() []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	upd := func(id, title, inst, latest string, on bool, feat int, picture string) map[string]any {
 		st := "off"
-		if on {
+		if on && !s.skipped[id] {
 			st = "on"
 		}
 		a := map[string]any{"title": title, "installed_version": inst, "latest_version": latest, "supported_features": feat, "in_progress": false, "release_url": "https://example.com/notes"}
@@ -71,6 +81,8 @@ func states() []map[string]any {
 		upd("update.home_assistant_supervisor_update", "Home Assistant Supervisor", "2026.12.0", "2026.12.0", false, 1, ""),
 		upd("update.zigbee2mqtt_update", "Zigbee2MQTT", "2.6.1", "2.7.0", true, 1|8, "/api/hassio/addons/45df7312_zigbee2mqtt/icon"),
 		upd("update.mushroom_update", "Mushroom", "4.5.0", "4.5.0", false, 1, ""),
+		// Home Assistant cannot install this one; it is done on the NAS.
+		upd("update.synology_drive_server_update", "Synology Drive Server", "4.0.3-27892", "4.0.4-27894", true, 0, ""),
 	}
 }
 
@@ -84,7 +96,7 @@ func New(t *testing.T) *Server {
 
 // NewFake returns the fake as a plain handler, e.g. for a dev server.
 func NewFake() *Fake {
-	s := &Fake{}
+	s := &Fake{skipped: map[string]bool{}}
 	mux := http.NewServeMux()
 	auth := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +115,7 @@ func NewFake() *Fake {
 		})
 	}))
 	mux.HandleFunc("GET /api/states", auth(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(states())
+		_ = json.NewEncoder(w).Encode(s.states())
 	}))
 	mux.HandleFunc("GET /api/services", auth(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]map[string]any{
@@ -125,6 +137,35 @@ func NewFake() *Fake {
 		s.checks = append(s.checks, "entities")
 		s.mu.Unlock()
 		_, _ = w.Write([]byte("[]"))
+	}))
+	mux.HandleFunc("POST /api/services/update/skip", auth(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			EntityID []string `json:"entity_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.mu.Lock()
+		for _, id := range body.EntityID {
+			s.skipped[id] = true
+		}
+		s.mu.Unlock()
+		_, _ = w.Write([]byte("[]"))
+	}))
+	// The template the client sends to find device pages: answer it for
+	// the known entities, one "entity|url|name" line each.
+	mux.HandleFunc("POST /api/template", auth(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Variables struct {
+				IDs []string `json:"ids"`
+			} `json:"variables"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, id := range body.Variables.IDs {
+			if id == "update.synology_drive_server_update" {
+				_, _ = w.Write([]byte(id + "|http://192.168.1.20:5000|DS920+\n"))
+			} else {
+				_, _ = w.Write([]byte(id + "||\n"))
+			}
+		}
 	}))
 	mux.HandleFunc("POST /api/services/update/install", auth(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -165,8 +206,18 @@ func NewFake() *Fake {
 				}}
 			case "frontend/get_translations":
 				res["result"] = map[string]any{"resources": map[string]string{
-					"component.template.issues.deprecated_yaml.title": "Template {name} still uses YAML",
+					"component.template.issues.deprecated_yaml.title":       "Template {name} still uses YAML",
+					"component.template.issues.deprecated_yaml.description": "Move {name} from configuration.yaml to the UI, then restart Home Assistant.",
 				}}
+			case "system_log/list":
+				res["result"] = []map[string]any{
+					{"name": "homeassistant.components.solaredge.coordinator", "message": []string{"Error fetching SolarEdge overview data: 403 Forbidden"}, "level": "ERROR", "source": []any{"components/solaredge/coordinator.py", 63}, "timestamp": 1765350000.5, "count": 12, "first_occurred": 1765300000.0},
+					{"name": "homeassistant.config_entries", "message": []string{"Config entry 'SolarEdge' for solaredge integration not ready yet: Could not connect to the SolarEdge API; Retrying in background"}, "level": "WARNING", "source": []any{"config_entries.py", 640}, "timestamp": 1765349000.0, "count": 3, "first_occurred": 1765300000.0},
+					{"name": "homeassistant.components.template.sensor", "message": []string{"Template sensor.power uses the deprecated YAML format"}, "level": "WARNING", "source": []any{"components/template/sensor.py", 210}, "timestamp": 1765340000.0, "count": 1, "first_occurred": 1765340000.0},
+					{"name": "homeassistant.components.mqtt", "message": []string{"Unrelated MQTT message"}, "level": "ERROR", "source": []any{"components/mqtt/client.py", 12}, "timestamp": 1765341000.0, "count": 1, "exception": "Traceback (most recent call last):\n  File \"x.py\", line 1\nValueError: boom"},
+				}
+			case "cloud/status":
+				res["result"] = map[string]any{"logged_in": true, "remote_domain": "abc123.ui.nabu.casa", "prefs": map[string]any{"remote_enabled": true}}
 			case "config_entries/get":
 				res["result"] = []map[string]any{
 					{"entry_id": "e1", "domain": "solaredge", "title": "SolarEdge", "state": "setup_retry", "reason": "Could not connect to the SolarEdge API", "disabled_by": nil},

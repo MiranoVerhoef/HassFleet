@@ -238,7 +238,7 @@ ol.steps > li > div { flex: 1; min-width: 0; padding-top: 3px; }
 
 /* popup menu */
 .popmenu { position: fixed; z-index: 60; min-width: 200px; background: var(--card); border-radius: 4px; box-shadow: 0 4px 16px rgba(0,0,0,.2); padding: 8px 0; }
-.popmenu button { display: flex; align-items: center; gap: 16px; width: 100%; height: 48px; padding: 0 16px; border: 0; background: transparent; color: var(--text); font-size: 14px; text-align: left; }
+.popmenu button { display: flex; align-items: center; gap: 16px; width: 100%; height: 48px; padding: 0 16px; border: 0; background: transparent; color: var(--text); font-size: 14px; text-align: left; white-space: nowrap; }
 .popmenu button:hover { background: rgba(127, 127, 127, .1); }
 .popmenu button svg { color: var(--icon); }
 .popmenu button.danger { color: var(--error-text); }
@@ -329,3 +329,27 @@ select.select, .acc-row select { padding: 8px 12px; border: 0; border-bottom: 1p
 .row2 .port { width: 110px; flex: none; }
 @media (max-width: 600px) { .row2 { flex-direction: column; gap: 0; } .row2 .port { width: auto; } }
 .form-end { display: flex; justify-content: flex-end; }
+
+/* Repairs: clickable rows and the details window */
+button.li.click { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+button.li.click:hover { background: var(--primary-tint); }
+button.li.click:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.li .txt .t1, .li .txt .t2 { display: block; }
+.li .chev { color: var(--text2); display: inline-flex; }
+.dialog .desc { margin: 8px 0 0; white-space: pre-line; }
+.dialog .sub { font-size: 14px; font-weight: 500; color: var(--text2); margin: 16px 0 0; }
+.logs { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.log { border: 1px solid var(--divider); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.log .lh { display: flex; gap: 8px; align-items: center; color: var(--text2); font-size: 13px; }
+.lvl { font-size: 11px; font-weight: 600; letter-spacing: .04em; padding: 2px 6px; border-radius: 6px; background: rgba(219, 68, 55, .14); color: var(--error-text); }
+.lvl.w { background: rgba(255, 152, 0, .16); color: #b26a00; }
+:root[data-theme=dark] .lvl.w { color: #ffb74d; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .lvl.w { color: #ffb74d; } }
+.log .msg { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.log .src { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--text2); margin-top: 4px; word-break: break-all; }
+.log details { margin-top: 6px; }
+.log summary { cursor: pointer; color: var(--primary-text-on); font-size: 13px; }
+.log pre.msg { max-height: 240px; overflow: auto; }
+.dialog .da { flex-wrap: wrap; }
+/* Updates Home Assistant cannot install */
+.sechead { padding: 14px 16px 0; font-size: 14px; font-weight: 500; color: var(--text2); border-top: 1px solid var(--divider); }

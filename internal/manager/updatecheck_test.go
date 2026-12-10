@@ -28,6 +28,17 @@ func TestCheckUpdatesThroughConnector(t *testing.T) {
 	if got := fake.Checks(); len(got) != 2 || got[0] != "store" || got[1] != "entities" {
 		t.Fatalf("checks = %v", got)
 	}
+
+	in, _, _ := m.findInstance(id)
+	if err := m.skip(in, []string{"update.synology_drive_server_update"}); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.Skipped("update.synology_drive_server_update") {
+		t.Fatal("skip did not reach Home Assistant")
+	}
+	if err := m.skip(in, []string{"light.kitchen"}); err == nil {
+		t.Fatal("the connector skipped something that is not an update")
+	}
 }
 
 func TestConnectorBehind(t *testing.T) {

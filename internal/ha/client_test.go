@@ -21,8 +21,15 @@ func TestStatus(t *testing.T) {
 	if st.InstallType != "Home Assistant OS" {
 		t.Fatalf("install type = %q", st.InstallType)
 	}
-	if len(st.Updates) != 3 {
-		t.Fatalf("updates = %d, want 3: %+v", len(st.Updates), st.Updates)
+	if len(st.Updates) != 4 {
+		t.Fatalf("updates = %d, want 4: %+v", len(st.Updates), st.Updates)
+	}
+	// Updates Home Assistant cannot install link to their device's page.
+	if u := st.Updates[3]; u.CanInstall || u.DeviceName != "DS920+" || u.DeviceURL != "http://192.168.1.20:5000" {
+		t.Fatalf("non-installable update = %+v", u)
+	}
+	if st.Updates[0].DeviceURL != "" {
+		t.Fatal("installable updates need no device link")
 	}
 	if st.Updates[0].Kind != "os" || st.Updates[1].Kind != "core" || st.Updates[2].Kind != "app" {
 		t.Fatalf("order = %s, %s, %s", st.Updates[0].Kind, st.Updates[1].Kind, st.Updates[2].Kind)
@@ -42,6 +49,21 @@ func TestStatus(t *testing.T) {
 	}
 	if st.ExternalURL != "https://thuis.example.nl" || st.InternalURL != "" || st.TimeZone != "Europe/Amsterdam" {
 		t.Fatalf("urls/tz = %q %q %q", st.ExternalURL, st.InternalURL, st.TimeZone)
+	}
+	// Repairs come with their description and the log lines that belong
+	// to the integration, newest first; other integrations' lines do not.
+	if st.Issues[0].Description != "Move sensor.power from configuration.yaml to the UI, then restart Home Assistant." {
+		t.Fatalf("description = %q", st.Issues[0].Description)
+	}
+	if !st.LogsRead || len(st.Issues[0].Logs) != 1 || st.Issues[0].Logs[0].Source != "components/template/sensor.py:210" {
+		t.Fatalf("issue logs = %+v", st.Issues[0].Logs)
+	}
+	fl := st.FailedEntries[0].Logs
+	if len(fl) != 2 || fl[0].Level != "ERROR" || fl[0].Count != 12 || fl[1].Logger != "homeassistant.config_entries" || !fl[0].Time.After(fl[1].Time) {
+		t.Fatalf("failed entry logs = %+v", fl)
+	}
+	if st.RemoteURL != "https://abc123.ui.nabu.casa" {
+		t.Fatalf("remote url = %q", st.RemoteURL)
 	}
 	if st.Integrations != 4 || st.Entities == 0 {
 		t.Fatalf("integrations = %d (want 4), entities = %d", st.Integrations, st.Entities)
@@ -103,5 +125,26 @@ func TestNewURLs(t *testing.T) {
 		if c.BaseURL != want[0] || c.WSURL != want[1] {
 			t.Errorf("New(%q) = %q, %q; want %q, %q", in, c.BaseURL, c.WSURL, want[0], want[1])
 		}
+	}
+}
+
+func TestSkip(t *testing.T) {
+	srv := hatest.New(t)
+	c := ha.New(srv.URL, hatest.Token)
+	if err := c.Skip(context.Background(), []string{"light.kitchen"}); err == nil {
+		t.Fatal("only update entities can be skipped")
+	}
+	if err := c.Skip(context.Background(), []string{"update.synology_drive_server_update"}); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.Skipped("update.synology_drive_server_update") {
+		t.Fatal("skip did not reach Home Assistant")
+	}
+	st, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Updates) != 3 {
+		t.Fatalf("a skipped update still shows: %+v", st.Updates)
 	}
 }

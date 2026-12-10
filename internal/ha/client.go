@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"sort"
@@ -49,6 +50,11 @@ type Update struct {
 	InProgress     bool   `json:"in_progress"`
 	SupportsBackup bool   `json:"supports_backup"`
 	CanInstall     bool   `json:"can_install"`
+
+	// For updates Home Assistant cannot install: the device's own page
+	// (its configuration URL), where the update is installed instead.
+	DeviceName string `json:"device_name,omitempty"`
+	DeviceURL  string `json:"device_url,omitempty"`
 }
 
 // Issue is one open repair.
@@ -58,6 +64,22 @@ type Issue struct {
 	Title        string `json:"title"`
 	Severity     string `json:"severity"`
 	LearnMoreURL string `json:"learn_more_url,omitempty"`
+	Description  string `json:"description,omitempty"`
+	Fixable      bool   `json:"fixable,omitempty"`
+	// Recent warnings and errors that Home Assistant logged for the
+	// integration, newest first.
+	Logs []LogEntry `json:"logs,omitempty"`
+}
+
+// LogEntry is one warning or error from Home Assistant's system log.
+type LogEntry struct {
+	Level     string    `json:"level"`
+	Logger    string    `json:"logger"`
+	Message   string    `json:"message"`
+	Source    string    `json:"source,omitempty"`
+	Time      time.Time `json:"time"`
+	Count     int       `json:"count,omitempty"`
+	Exception string    `json:"exception,omitempty"`
 }
 
 // BackupInfo summarises the backups Home Assistant knows about.
@@ -91,16 +113,25 @@ type Status struct {
 
 	// Integrations that failed to set up. Nil from older connectors.
 	FailedEntries []FailedEntry `json:"failed_entries,omitempty"`
+
+	// LogsRead is set when the system log was read for repairs, so an empty
+	// Logs list means "nothing logged" rather than "an older connector".
+	LogsRead bool `json:"logs_read,omitempty"`
+	// RemoteURL is the Home Assistant Cloud address when remote access is on.
+	RemoteURL string `json:"remote_url,omitempty"`
+	// LocalURL is the address on the local network, from the Supervisor.
+	LocalURL string `json:"local_url,omitempty"`
 }
 
 // FailedEntry is a configured integration that is not running because
 // setting it up failed.
 type FailedEntry struct {
-	EntryID string `json:"entry_id"`
-	Domain  string `json:"domain"`
-	Title   string `json:"title"`
-	State   string `json:"state"` // setup_error, setup_retry, migration_error, failed_unload
-	Reason  string `json:"reason,omitempty"`
+	EntryID string     `json:"entry_id"`
+	Domain  string     `json:"domain"`
+	Title   string     `json:"title"`
+	State   string     `json:"state"` // setup_error, setup_retry, migration_error, failed_unload
+	Reason  string     `json:"reason,omitempty"`
+	Logs    []LogEntry `json:"logs,omitempty"`
 }
 
 // failedStates are config entry states that mean an integration is not
@@ -367,6 +398,7 @@ func (c *Client) Status(ctx context.Context) (*Status, error) {
 		}
 		return st.Updates[i].Title < st.Updates[j].Title
 	})
+	c.deviceLinks(ctx, st.Updates)
 
 	switch {
 	case hasOS:
@@ -404,6 +436,7 @@ func (c *Client) Status(ctx context.Context) (*Status, error) {
 		if err := c.do(ctx, c.http, "GET", c.SupervisorURL+"/host/info", nil, &host); err == nil {
 			st.Host = &HostInfo{Hostname: host.Data.Hostname, OS: host.Data.OS, DiskTotal: host.Data.DiskTotal, DiskUsed: host.Data.DiskUsed}
 		}
+		st.LocalURL = c.localURL(ctx)
 	}
 
 	if err := c.wsDetails(ctx, st); err != nil {
@@ -528,6 +561,8 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 			Severity       string            `json:"severity"`
 			Ignored        bool              `json:"ignored"`
 			LearnMoreURL   string            `json:"learn_more_url"`
+			IssueDomain    string            `json:"issue_domain"`
+			Fixable        bool              `json:"is_fixable"`
 		} `json:"issues"`
 	}
 	if err := ws.call(map[string]any{"type": "repairs/list_issues"}, &issues); err != nil {
@@ -563,7 +598,9 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 		if key == "" {
 			key = is.IssueID
 		}
-		title := titles["component."+is.Domain+".issues."+key+".title"]
+		prefix := "component." + is.Domain + ".issues." + key
+		title := titles[prefix+".title"]
+		desc := issueDescription(titles, prefix)
 		if title == "" {
 			title = strings.ReplaceAll(key, "_", " ")
 			if title != "" {
@@ -572,10 +609,16 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 		}
 		for k, v := range is.Placeholders {
 			title = strings.ReplaceAll(title, "{"+k+"}", v)
+			desc = strings.ReplaceAll(desc, "{"+k+"}", v)
+		}
+		logDomain := is.Domain
+		if is.IssueDomain != "" {
+			logDomain = is.IssueDomain
 		}
 		st.Issues = append(st.Issues, Issue{
-			Domain: is.Domain, IssueID: is.IssueID, Title: title,
+			Domain: logDomain, IssueID: is.IssueID, Title: title,
 			Severity: is.Severity, LearnMoreURL: is.LearnMoreURL,
+			Description: clip(desc, 2000), Fixable: is.Fixable,
 		})
 	}
 
@@ -602,6 +645,31 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 		sort.Slice(st.FailedEntries, func(i, j int) bool { return st.FailedEntries[i].Title < st.FailedEntries[j].Title })
 	}
 
+	if len(st.Issues) > 0 || len(st.FailedEntries) > 0 {
+		var raw []logRecord
+		if err := ws.call(map[string]any{"type": "system_log/list"}, &raw); err == nil {
+			st.LogsRead = true
+			for i := range st.Issues {
+				st.Issues[i].Logs = matchLogs(raw, st.Issues[i].Domain, "")
+			}
+			for i := range st.FailedEntries {
+				st.FailedEntries[i].Logs = matchLogs(raw, st.FailedEntries[i].Domain, st.FailedEntries[i].Title)
+			}
+		}
+	}
+
+	var cloud struct {
+		LoggedIn     bool   `json:"logged_in"`
+		RemoteDomain string `json:"remote_domain"`
+		Prefs        struct {
+			RemoteEnabled bool `json:"remote_enabled"`
+		} `json:"prefs"`
+	}
+	if err := ws.call(map[string]any{"type": "cloud/status"}, &cloud); err == nil &&
+		cloud.LoggedIn && cloud.Prefs.RemoteEnabled && hostPattern.MatchString(cloud.RemoteDomain) {
+		st.RemoteURL = "https://" + cloud.RemoteDomain
+	}
+
 	var bi struct {
 		Backups []struct {
 			Date time.Time `json:"date"`
@@ -618,6 +686,228 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 		}
 	}
 	return nil
+}
+
+// Skip hides the current version of the given updates until a newer one
+// comes out, like "Skip" in Home Assistant.
+func (c *Client) Skip(ctx context.Context, entityIDs []string) error {
+	if len(entityIDs) == 0 {
+		return errors.New("nothing to skip")
+	}
+	for _, id := range entityIDs {
+		if !strings.HasPrefix(id, "update.") || !entityPattern.MatchString(id) {
+			return fmt.Errorf("unknown update %q", id)
+		}
+	}
+	return c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/update/skip", map[string]any{"entity_id": entityIDs}, nil)
+}
+
+var (
+	entityPattern = regexp.MustCompile(`^[a-z0-9_]+\.[a-z0-9_]+$`)
+	hostPattern   = regexp.MustCompile(`^[a-zA-Z0-9.-]{1,253}$`)
+)
+
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return strings.TrimSpace(s[:n]) + "…"
+}
+
+// issueDescription is the text Home Assistant shows for a repair: its
+// description, or for a repair with a fix flow, the flow's first step.
+func issueDescription(tr map[string]string, prefix string) string {
+	if d := tr[prefix+".description"]; d != "" {
+		return d
+	}
+	keys := make([]string, 0, 4)
+	for k := range tr {
+		if strings.HasPrefix(k, prefix+".fix_flow.step.") && strings.HasSuffix(k, ".description") {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if strings.Contains(k, ".step.init.") || strings.Contains(k, ".step.confirm.") {
+			return tr[k]
+		}
+	}
+	if len(keys) > 0 {
+		return tr[keys[0]]
+	}
+	return ""
+}
+
+// logRecord is an entry of the websocket command system_log/list.
+type logRecord struct {
+	Name      string   `json:"name"`
+	Message   []string `json:"message"`
+	Level     string   `json:"level"`
+	Source    []any    `json:"source"`
+	Timestamp float64  `json:"timestamp"`
+	Exception string   `json:"exception"`
+	Count     int      `json:"count"`
+}
+
+// matchLogs picks the log entries that belong to an integration: from its
+// own loggers or files, or Home Assistant's setup messages that name it.
+func matchLogs(raw []logRecord, domain, title string) []LogEntry {
+	if domain == "" {
+		return nil
+	}
+	own := []string{"homeassistant.components." + domain, "custom_components." + domain}
+	files := []string{"components/" + domain + "/", "custom_components/" + domain + "/"}
+	var out []LogEntry
+	for _, r := range raw {
+		msg := strings.Join(r.Message, "\n")
+		src := ""
+		if len(r.Source) >= 1 {
+			if f, ok := r.Source[0].(string); ok {
+				src = f
+				if len(r.Source) >= 2 {
+					if n, ok := r.Source[1].(float64); ok {
+						src = fmt.Sprintf("%s:%d", f, int(n))
+					}
+				}
+			}
+		}
+		match := false
+		for _, p := range own {
+			if r.Name == p || strings.HasPrefix(r.Name, p+".") {
+				match = true
+			}
+		}
+		for _, f := range files {
+			if strings.Contains(src, f) {
+				match = true
+			}
+		}
+		if !match && (r.Name == "homeassistant.config_entries" || r.Name == "homeassistant.setup" || r.Name == "homeassistant.loader") {
+			match = strings.Contains(msg, "'"+domain+"'") || strings.Contains(msg, " for "+domain) ||
+				strings.Contains(msg, "integration "+domain) || (title != "" && strings.Contains(msg, title))
+		}
+		if !match {
+			continue
+		}
+		sec := int64(r.Timestamp)
+		e := LogEntry{
+			Level: r.Level, Logger: r.Name, Message: clip(msg, 2000), Source: src,
+			Time:  time.Unix(sec, int64((r.Timestamp-float64(sec))*1e9)).UTC(),
+			Count: r.Count,
+		}
+		if ex := strings.TrimSpace(r.Exception); ex != "" {
+			// The end of a traceback says what went wrong.
+			if len(ex) > 3000 {
+				ex = "…" + ex[len(ex)-3000:]
+			}
+			e.Exception = ex
+		}
+		out = append(out, e)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
+	if len(out) > 5 {
+		out = out[:5]
+	}
+	return out
+}
+
+// deviceLinks fills in the device page of updates Home Assistant cannot
+// install, with one template call.
+func (c *Client) deviceLinks(ctx context.Context, ups []Update) {
+	var ids []string
+	for _, u := range ups {
+		if !u.CanInstall && entityPattern.MatchString(u.EntityID) {
+			ids = append(ids, u.EntityID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	const tpl = `{% for e in ids %}{% set d = device_id(e) %}{{ e }}|{{ (device_attr(d, 'configuration_url') or '') | string | replace('|', '') | replace('\n', '') }}|{{ (device_attr(d, 'name_by_user') or device_attr(d, 'name') or '') | replace('|', '') | replace('\n', ' ') }}
+{% endfor %}`
+	req, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL+"/api/template", jsonBody(map[string]any{"template": tpl, "variables": map[string]any{"ids": ids}}))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	links := map[string][2]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		parts := strings.SplitN(strings.TrimSpace(line), "|", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		u := strings.TrimSpace(parts[1])
+		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			u = ""
+		}
+		links[parts[0]] = [2]string{clip(parts[2], 100), u}
+	}
+	for i := range ups {
+		if l, ok := links[ups[i].EntityID]; ok {
+			ups[i].DeviceName, ups[i].DeviceURL = l[0], l[1]
+		}
+	}
+}
+
+func jsonBody(v any) io.Reader {
+	raw, _ := json.Marshal(v)
+	return bytes.NewReader(raw)
+}
+
+// localURL is the address of Home Assistant on the local network: the
+// primary interface's IPv4 address and Core's port, from the Supervisor.
+func (c *Client) localURL(ctx context.Context) string {
+	var core struct {
+		Data struct {
+			Port int  `json:"port"`
+			SSL  bool `json:"ssl"`
+		} `json:"data"`
+	}
+	var nw struct {
+		Data struct {
+			Interfaces []struct {
+				Primary bool `json:"primary"`
+				IPv4    *struct {
+					Address []string `json:"address"`
+				} `json:"ipv4"`
+			} `json:"interfaces"`
+		} `json:"data"`
+	}
+	if c.do(ctx, c.http, "GET", c.SupervisorURL+"/core/info", nil, &core) != nil ||
+		c.do(ctx, c.http, "GET", c.SupervisorURL+"/network/info", nil, &nw) != nil {
+		return ""
+	}
+	port := core.Data.Port
+	if port <= 0 || port > 65535 {
+		port = 8123
+	}
+	scheme := "http"
+	if core.Data.SSL {
+		scheme = "https"
+	}
+	for _, it := range nw.Data.Interfaces {
+		if !it.Primary || it.IPv4 == nil {
+			continue
+		}
+		for _, a := range it.IPv4.Address {
+			ip := net.ParseIP(strings.SplitN(a, "/", 2)[0])
+			if ip != nil && ip.To4() != nil {
+				return fmt.Sprintf("%s://%s:%d", scheme, ip.String(), port)
+			}
+		}
+	}
+	return ""
 }
 
 // Install installs the given updates one by one: apps and other updates

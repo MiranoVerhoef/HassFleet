@@ -33,6 +33,8 @@ const (
 	// Since connector 0.6.0: look for new versions now (reload the app
 	// store, refresh update entities).
 	OpCheckUpdates = "check_updates"
+	// Since connector 0.7.0: skip the current version of updates.
+	OpSkip = "skip"
 )
 
 // Hello is the first message a connector sends after the TLS handshake.

@@ -171,11 +171,32 @@ function route() {
   return ["fleet", "updates", "repairs", "activity", "settings"].includes(h) ? h : "fleet";
 }
 
-// The address to open an instance's own Home Assistant, if one is known.
+// The address to open an instance's own Home Assistant, if one is known:
+// the one set by hand, then what Home Assistant reports about itself.
 function haURL(i) {
   const st = i.status || {};
-  for (const u of [st.external_url, st.internal_url, i.url]) if (u && /^https?:\/\//i.test(u)) return u;
+  for (const u of [i.open_url, st.external_url, st.remote_url, st.internal_url, i.url, st.local_url]) if (u && /^https?:\/\//i.test(u)) return u.replace(/\/+$/, "");
   return "";
+}
+function autoURL(i) { return haURL({ ...i, open_url: "" }); }
+
+async function addressDialog(i) {
+  const auto = autoURL(i);
+  const d = openDialog("Home Assistant address", `
+    <p class="muted" style="margin-top:0">The address you use to open ${esc(i.name)} in a browser. HassFleet uses it for <b>Open Home Assistant</b> and the links in Repairs.</p>
+    <div class="field"><label for="oa">Address</label><input id="oa" type="url" maxlength="300" placeholder="${esc(auto || "https://….ui.nabu.casa or http://192.168.1.10:8123")}" value="${esc(i.open_url || "")}"></div>
+    <p class="muted">${auto ? `Leave it empty to use <span class="mono">${esc(auto)}</span>, which Home Assistant reports.` : "Home Assistant does not report an address. Set one under Settings › System › Network there, or enter it here."}</p>`,
+    `<button class="btn plain" data-r="0">Cancel</button><button class="btn filled" data-r="1">Save</button>`);
+  $("#oa").focus();
+  d.el.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-r],[data-close]");
+    if (!b) return;
+    if (b.dataset.r !== "1") return closeDialog();
+    try {
+      await api("PATCH", `/api/instances/${i.id}`, { open_url: $("#oa").value.trim() });
+      closeDialog(); toast("Address saved"); refreshAll();
+    } catch (err) { toast(err.message); }
+  });
 }
 function openHA(i) { const u = haURL(i); if (u) window.open(u, "_blank", "noopener"); }
 
@@ -757,7 +778,7 @@ function openMenu(anchor, items) {
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
   m.style.top = `${Math.min(r.bottom, window.innerHeight - m.offsetHeight - 8)}px`;
-  m.style.left = `${Math.max(8, r.right - m.offsetWidth)}px`;
+  m.style.left = `${Math.max(8, Math.min(r.right, window.innerWidth - 8) - m.offsetWidth)}px`;
   m.addEventListener("click", (e) => {
     const b = e.target.closest("[data-i]");
     if (b) { closeMenu(); items[+b.dataset.i].run(); }
@@ -923,23 +944,41 @@ function updatesCard(i, titlePrefix) {
   }
   const iconFor = { core: "chip", os: "fleet", supervisor: "fleet", app: "pkg", other: "puzzle" };
   const kindLabel = { core: "Core", os: "Operating system", supervisor: "Supervisor", app: "App", other: "Integration or device" };
-  const items = st.updates.map((u) => `
+  const notes = (u) => (u.release_url && /^https:\/\//.test(u.release_url) ? ` · <a href="${esc(u.release_url)}" target="_blank" rel="noopener">release notes</a>` : "");
+  const here = st.updates.filter((u) => u.can_install), there = st.updates.filter((u) => !u.can_install);
+  const items = here.map((u) => `
     <label class="li">
-      <input type="checkbox" data-a="pick" data-id="${esc(i.id)}" data-e="${esc(u.entity_id)}" ${unpicked.has(u.entity_id) || !u.can_install ? "" : "checked"} ${u.can_install && !u.in_progress ? "" : "disabled"} aria-label="Select ${esc(u.title)}">
+      <input type="checkbox" data-a="pick" data-id="${esc(i.id)}" data-e="${esc(u.entity_id)}" ${unpicked.has(u.entity_id) ? "" : "checked"} ${u.in_progress ? "disabled" : ""} aria-label="Select ${esc(u.title)}">
       <span class="avatar-ic ${u.kind === "core" || u.kind === "os" ? "blue" : ""}">${ic(iconFor[u.kind] || "puzzle")}</span>
       <div class="txt"><div class="t1">${esc(u.title)} ${esc(u.latest)}</div>
-        <div class="t2">${esc(kindLabel[u.kind] || "")} · installed ${esc(u.installed || "?")}${u.kind === "os" ? " · reboots" : ""}${!u.can_install ? " · install it on the device or service itself" : ""}${u.in_progress ? " · <b>installing…</b>" : ""}${u.release_url && /^https:\/\//.test(u.release_url) ? ` · <a href="${esc(u.release_url)}" target="_blank" rel="noopener">release notes</a>` : ""}</div></div>
+        <div class="t2">${esc(kindLabel[u.kind] || "")} · installed ${esc(u.installed || "?")}${u.kind === "os" ? " · reboots" : ""}${u.in_progress ? " · <b>installing…</b>" : ""}${notes(u)}</div></div>
     </label>`).join("");
-  const n = st.updates.filter((u) => u.can_install && !u.in_progress && !unpicked.has(u.entity_id)).length;
-  if (!can(i, "update")) {
-    return `<section class="card wide"><h2>${title}</h2>${items.replace(/<input type="checkbox"[^>]*>/g, "")}
-      <div class="card-actions"><span class="muted">You can see these updates but not install them. Ask an admin for update rights.</span></div></section>`;
+  const n = here.filter((u) => !u.in_progress && !unpicked.has(u.entity_id)).length;
+  const mayUpdate = can(i, "update");
+  let block = "";
+  if (there.length) {
+    const devices = [];
+    for (const u of there) if (u.device_url && /^https?:\/\//i.test(u.device_url) && !devices.some((d) => d.url === u.device_url)) devices.push({ url: u.device_url, name: u.device_name || "device" });
+    block = `<div class="sechead">Install on the device itself (${there.length})</div>${there.map((u) => `
+      <div class="li"><span class="avatar-ic">${ic(iconFor[u.kind] || "puzzle")}</span>
+        <div class="txt"><div class="t1">${esc(u.title)} ${esc(u.latest)}</div>
+          <div class="t2">installed ${esc(u.installed || "?")}${u.device_name ? ` · ${esc(u.device_name)}` : ""}${notes(u)}</div></div></div>`).join("")}
+      <div class="card-actions"><span class="muted">${devices.length ? "" : "Home Assistant cannot install these. Install them on the device or service itself."}</span><div class="right">
+        ${mayUpdate ? `<button class="btn plain" data-a="skip" data-id="${esc(i.id)}" ${i.online ? "" : "disabled"}>Skip ${there.length === 1 ? "this" : "these"}</button>` : ""}
+        ${devices.slice(0, 3).map((d) => `<a class="btn plain" href="${esc(d.url)}" target="_blank" rel="noopener">${ic("open", "xs")}Open ${esc(d.name)}</a>`).join("")}
+      </div></div>`;
   }
-  return `<section class="card wide"><h2>${title}</h2>${items}
+  let head = items;
+  if (here.length && !mayUpdate) {
+    head = items.replace(/<input type="checkbox"[^>]*>/g, "") + `<div class="card-actions"><span class="muted">You can see these updates but not install them. Ask an admin for update rights.</span></div>`;
+  } else if (here.length) {
+    head = items + `
     <div class="card-actions">
       <div class="switch-row"><button class="switch" role="switch" aria-checked="${S.backupFirst}" aria-label="Back up first" data-a="backup-toggle"></button><span>Back up first</span></div>
       <div class="right"><button class="btn filled" data-a="install" data-id="${esc(i.id)}" ${n && i.online && !i.updating ? "" : "disabled"}>${i.updating ? "Updating…" : `Update selected (${n})`}</button></div>
-    </div></section>`;
+    </div>`;
+  }
+  return `<section class="card wide"><h2>${title}</h2>${head}${block}</section>`;
 }
 
 // problems counts open repairs plus integrations that failed to set up.
@@ -955,14 +994,71 @@ function repairsCard(i, titlePrefix) {
   const title = `${titlePrefix ? esc(i.name) + " · " : ""}Repairs`;
   if (!st) return `<section class="card"><h2>${title}</h2><div class="empty">No data yet.</div></section>`;
   if (!problems(i)) return `<section class="card"><h2>${title}</h2><div class="li short"><span class="avatar-ic blue">${ic("ok")}</span><div class="txt"><div class="t1">No repairs</div></div></div></section>`;
-  const failed = (st.failed_entries || []).map((e) => `
-    <div class="li"><span class="avatar-ic red">${ic("puzzle")}</span>
-      <div class="txt"><div class="t1">${esc(e.title || e.domain)} is not working</div>
-        <div class="t2">${esc(e.domain)} · ${esc(ENTRY_STATE[e.state] || e.state)}${e.reason ? ` · ${esc(e.reason)}` : ""}</div></div></div>`).join("");
-  return `<section class="card"><h2>${title}</h2>${failed}${st.issues.map((is) => `
-    <div class="li"><span class="avatar-ic red">${ic("alert")}</span>
-      <div class="txt"><div class="t1">${esc(is.title)}</div><div class="t2">${esc(is.domain)}${is.severity ? " · " + esc(is.severity) : ""}${is.learn_more_url && /^https:\/\//.test(is.learn_more_url) ? ` · <a href="${esc(is.learn_more_url)}" target="_blank" rel="noopener">learn more</a>` : ""}</div></div></div>`).join("")}
-    <div class="card-actions"><span class="muted">Fix these in Home Assistant under Settings › ${st.failed_entries && st.failed_entries.length ? "Devices & services and " : ""}Repairs.</span></div></section>`;
+  const logNote = (l) => (l && l.length ? ` · ${l.length} log line${l.length === 1 ? "" : "s"}` : "");
+  const row = (kind, n, icon, t1, t2) => `
+    <button type="button" class="li click" data-a="repair" data-id="${esc(i.id)}" data-k="${kind}" data-n="${n}" aria-haspopup="dialog">
+      <span class="avatar-ic red">${ic(icon)}</span>
+      <span class="txt"><span class="t1">${esc(t1)}</span><span class="t2">${t2}</span></span>
+      <span class="chev">${ic("chevron")}</span></button>`;
+  const failed = (st.failed_entries || []).map((e, n) => row("entry", n, "puzzle", `${e.title || e.domain} is not working`,
+    `${esc(e.domain)} · ${esc(ENTRY_STATE[e.state] || e.state)}${logNote(e.logs)}`)).join("");
+  const issues = st.issues.map((is, n) => row("issue", n, "alert", is.title, `${esc(is.domain)}${is.severity ? " · " + esc(is.severity) : ""}${logNote(is.logs)}`)).join("");
+  return `<section class="card"><h2>${title}</h2>${failed}${issues}
+    <div class="card-actions"><span class="muted">Tap a repair to see what Home Assistant logged.</span></div></section>`;
+}
+
+// repairDialog shows one repair: what is wrong, the warnings and errors Home
+// Assistant logged for the integration, and links to fix it there.
+function repairDialog(i, kind, n) {
+  const st = i.status;
+  if (!st) return;
+  const p = kind === "entry" ? (st.failed_entries || [])[n] : st.issues[n];
+  if (!p) return;
+  const isEntry = kind === "entry";
+  const title = isEntry ? `${p.title || p.domain} is not working` : p.title;
+  const sub = isEntry ? `${p.domain} · ${ENTRY_STATE[p.state] || p.state}` : `${p.domain}${p.severity ? " · " + p.severity : ""}`;
+  const text = isEntry ? p.reason || "" : p.description || "";
+  const logs = p.logs || [];
+  const base = haURL(i);
+  const fixURL = base ? base + (isEntry ? `/config/integrations/integration/${encodeURIComponent(p.domain)}` : "/config/repairs") : "";
+  const logsURL = base ? `${base}/config/logs?filter=${encodeURIComponent(p.domain)}` : "";
+  const when = (l) => `${esc(ago(l.time))}${l.count > 1 ? ` · ${l.count}×` : ""}`;
+  let logHtml;
+  if (logs.length) {
+    logHtml = `<div class="logs">${logs.map((l) => `
+      <div class="log"><div class="lh"><span class="lvl ${/^warn/i.test(l.level) ? "w" : ""}">${esc(l.level)}</span>${when(l)}</div>
+        <div class="msg">${esc(l.message)}</div>
+        ${l.source ? `<div class="src">${esc(l.source)}</div>` : ""}
+        ${l.exception ? `<details><summary>Traceback</summary><pre class="msg">${esc(l.exception)}</pre></details>` : ""}</div>`).join("")}</div>`;
+  } else if (st.logs_read) {
+    logHtml = `<p class="muted">Home Assistant logged no warnings or errors for ${esc(p.domain)} since it last started.</p>`;
+  } else {
+    logHtml = `<p class="muted">Update the HassFleet Connector on this instance to 0.7.0 to see the log lines here.</p>`;
+  }
+  const d = openDialog(esc(title), `
+    <div class="t2 muted">${esc(sub)}</div>
+    ${text ? `<p class="desc">${esc(text)}</p>` : ""}
+    ${!isEntry && p.learn_more_url && /^https:\/\//.test(p.learn_more_url) ? `<p style="margin:4px 0 0"><a href="${esc(p.learn_more_url)}" target="_blank" rel="noopener">Learn more</a></p>` : ""}
+    <div class="sub">Logged by Home Assistant</div>${logHtml}
+    ${base ? "" : `<p class="muted">${can(i, "manage") ? `HassFleet does not know the address of this Home Assistant. <a href="#" data-r="addr">Set it</a> to open it from here.` : "HassFleet does not know the address of this Home Assistant."}</p>`}`,
+    `<button class="btn plain left" data-r="copy">${ic("copy", "xs")}Copy</button>
+     ${logsURL ? `<a class="btn plain" href="${esc(logsURL)}" target="_blank" rel="noopener">Logs</a>` : ""}
+     ${fixURL ? `<a class="btn filled" href="${esc(fixURL)}" target="_blank" rel="noopener">${ic("open", "xs")}Open in Home Assistant</a>` : ""}`);
+  d.el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-r],[data-close]");
+    if (!b) return;
+    if (b.dataset.r === "copy") {
+      const lines = [`${i.name}: ${title}`, sub, text].filter(Boolean);
+      for (const l of logs) {
+        lines.push("", `${l.level} ${new Date(l.time).toLocaleString()}${l.count > 1 ? ` (${l.count}×)` : ""} ${l.logger}${l.source ? ` (${l.source})` : ""}`, l.message);
+        if (l.exception) lines.push(l.exception);
+      }
+      copyText(lines.join("\n"));
+      return;
+    }
+    if (b.dataset.r === "addr") { e.preventDefault(); closeDialog(); addressDialog(i); return; }
+    closeDialog();
+  });
 }
 
 function infoCard(i) {
@@ -1057,8 +1153,11 @@ function connectionCard(i) {
     ["Connected", i.online && i.since ? esc(ago(i.since)) : i.online ? "Yes" : `<span class="err-text">No</span>${i.last_ok ? ` · last seen ${esc(ago(i.last_ok))}` : ""}`],
     ["Connects from", esc((i.remote || "").replace(/:\d+$/, ""))],
     ["URL", link(i.url)],
+    ["Address you set", link(i.open_url)],
     ["External URL", link(st.external_url)],
+    ["Home Assistant Cloud", link(st.remote_url)],
     ["Internal URL", link(st.internal_url)],
+    ["Local network", link(st.local_url)],
     ["Problem", i.last_error ? `<span class="err-text">${esc(i.last_error)}</span>` : ""],
     ["Note", st.warnings && st.warnings.length ? esc(st.warnings.join(" ")) : ""],
   ]);
@@ -1798,6 +1897,18 @@ document.addEventListener("click", async (e) => {
       break;
     }
     case "rekey": if (inst) openAddWizard(inst); break;
+    case "repair": if (inst) repairDialog(inst, el.dataset.k, +el.dataset.n); break;
+    case "skip": {
+      if (!inst || !inst.status) break;
+      const ids = inst.status.updates.filter((u) => !u.can_install).map((u) => u.entity_id);
+      const ok = await confirmDialog(`Skip ${ids.length === 1 ? "this update" : `${ids.length} updates`}?`,
+        `Home Assistant hides ${ids.length === 1 ? "this version" : "these versions"} until a newer one comes out. You can still install ${ids.length === 1 ? "it" : "them"} on the device itself.`, "Skip");
+      if (!ok) break;
+      try { await api("POST", `/api/instances/${id}/skip`, { entity_ids: ids }); toast("Skipped. They come back when a newer version is out."); }
+      catch (err) { toast(err.message); }
+      refreshAll();
+      break;
+    }
     case "install": {
       if (!inst || !inst.status) break;
       const unpicked = S.pickedUpdates[id] || new Set();
@@ -1819,11 +1930,14 @@ document.addEventListener("click", async (e) => {
         { icon: "info", label: "Details", run: () => { location.hash = `#/instance/${encodeURIComponent(id)}`; } },
       ];
       if (haURL(inst)) items.push({ icon: "open", label: "Open Home Assistant", run: () => openHA(inst) });
+      else if (can(inst, "manage")) items.push({ icon: "open", label: "Open Home Assistant…", run: () => addressDialog(inst) });
+      if (problems(inst)) items.push({ icon: "wrench", label: `Repairs (${problems(inst)})`, run: () => { location.hash = `#/instance/${encodeURIComponent(id)}`; } });
       if (can(inst, "update")) items.push({ icon: "refresh", label: "Check now", run: async () => { await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message)); refreshAll(); } });
       if (can(inst, "manage")) items.push({ icon: "pencil", label: "Rename", run: async () => {
         const name = await promptDialog("Rename instance", "Name", inst.name);
         if (name !== null) { await api("PATCH", `/api/instances/${id}`, { name }).catch((err) => toast(err.message)); refreshAll(); }
       } });
+      if (can(inst, "manage")) items.push({ icon: "link", label: "Home Assistant address", run: () => addressDialog(inst) });
       if (isAdmin() && S.groups.length) items.push({ icon: "folder", label: "Move to group", run: async () => {
         const group = await moveDialog(inst);
         if (group !== null) { await api("PATCH", `/api/instances/${id}`, { group }).catch((err) => toast(err.message)); refreshAll(); }

@@ -119,3 +119,30 @@ func semver(v string) ([3]int, bool) {
 	}
 	return out, true
 }
+
+// skip hides the current version of updates on the instance.
+func (m *Manager) skip(in Instance, entityIDs []string) error {
+	if len(entityIDs) == 0 || len(entityIDs) > 100 {
+		return errors.New("select the updates to skip")
+	}
+	if in.Mode == "direct" {
+		c, err := m.directClient(in)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return c.Skip(ctx, entityIDs)
+	}
+	resp, err := m.call(in.ID, proto.Request{Op: proto.OpSkip, EntityIDs: entityIDs}, 40*time.Second)
+	if err != nil {
+		return err
+	}
+	if !resp.OK {
+		if resp.Error == "operation not allowed" {
+			return errors.New("update the HassFleet Connector on this instance to 0.7.0 to skip updates from here")
+		}
+		return errors.New(resp.Error)
+	}
+	return nil
+}

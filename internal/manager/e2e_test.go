@@ -87,7 +87,7 @@ func TestConnectorEndToEnd(t *testing.T) {
 		return v.Online && v.Status != nil
 	})
 	v := m.testView(id)
-	if !v.Enrolled || len(v.Status.Updates) != 3 || len(v.Status.Issues) != 1 {
+	if !v.Enrolled || len(v.Status.Updates) != 4 || len(v.Status.Issues) != 1 {
 		t.Fatalf("unexpected view: %+v", v)
 	}
 

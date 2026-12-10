@@ -2,6 +2,15 @@
 // a test checks that the current version has one.
 const RELEASES = [
   {
+    version: "0.7.0",
+    notes: [
+      "Tap a repair to see what is wrong: the explanation and the warnings and errors Home Assistant logged for that integration, with buttons to copy them, open the logs, or open the right page in Home Assistant.",
+      "Updates that Home Assistant cannot install, such as NAS packages, have their own block with a button to open the device and a button to skip them.",
+      "The ⋮ menu has Open Home Assistant and Repairs. HassFleet also finds the address through Home Assistant Cloud and the local network, and you can set it yourself under Home Assistant address.",
+      "Update the connectors to 0.7.0 to see the log lines and skip updates.",
+    ],
+  },
+  {
     version: "0.6.0",
     notes: [
       "Check now really looks for new versions: Home Assistant reloads its app store and refreshes every update, so a new connector shows up right away instead of hours later.",

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -117,6 +118,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /api/instances", m.guard(m.apiAddInstance))
 	mux.HandleFunc("GET /api/instances/{id}", m.guard(m.apiGetInstance))
 	mux.HandleFunc("PATCH /api/instances/{id}", m.guard(m.apiRenameInstance))
+	mux.HandleFunc("POST /api/instances/{id}/skip", m.guard(m.apiSkip))
 	mux.HandleFunc("DELETE /api/instances/{id}", m.guard(m.apiDeleteInstance))
 	mux.HandleFunc("POST /api/instances/{id}/key", m.guard(m.apiNewKey))
 	mux.HandleFunc("POST /api/instances/{id}/refresh", m.guard(m.apiRefresh))
@@ -364,6 +366,7 @@ type instanceView struct {
 	Mode             string     `json:"mode"`
 	Enrolled         bool       `json:"enrolled"`
 	URL              string     `json:"url,omitempty"`
+	OpenURL          string     `json:"open_url,omitempty"`
 	Online           bool       `json:"online"`
 	Since            *time.Time `json:"since,omitempty"`
 	LastOK           *time.Time `json:"last_ok,omitempty"`
@@ -379,7 +382,7 @@ type instanceView struct {
 }
 
 func (m *Manager) view(in Instance, backupDays, level int) instanceView {
-	v := instanceView{ID: in.ID, Name: in.Name, Mode: in.Mode, Enrolled: in.Enrolled, URL: in.URL, Group: in.Group, Access: levelName[level]}
+	v := instanceView{ID: in.ID, Name: in.Name, Mode: in.Mode, Enrolled: in.Enrolled, URL: in.URL, OpenURL: in.OpenURL, Group: in.Group, Access: levelName[level]}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.live[in.ID]
@@ -571,8 +574,9 @@ func (m *Manager) apiNewKey(w http.ResponseWriter, r *http.Request) {
 // another group (admin only, since that changes who can see it).
 func (m *Manager) apiRenameInstance(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name  *string `json:"name"`
-		Group *string `json:"group"`
+		Name    *string `json:"name"`
+		Group   *string `json:"group"`
+		OpenURL *string `json:"open_url"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -593,8 +597,16 @@ func (m *Manager) apiRenameInstance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.OpenURL != nil {
+		u := strings.TrimRight(strings.TrimSpace(*req.OpenURL), "/")
+		if u != "" && !validOpenURL(u) {
+			writeErr(w, http.StatusBadRequest, "enter an address that starts with http:// or https://")
+			return
+		}
+		req.OpenURL = &u
+	}
 	var old, oldGroup, newGroup string
-	moved := false
+	moved, opened := false, false
 	err := m.store.Update(func(d *Data) error {
 		in := d.instance(r.PathValue("id"))
 		if in == nil {
@@ -621,12 +633,18 @@ func (m *Manager) apiRenameInstance(w http.ResponseWriter, r *http.Request) {
 			}
 			in.Group, moved = *req.Group, true
 		}
+		if req.OpenURL != nil && *req.OpenURL != in.OpenURL {
+			in.OpenURL, opened = *req.OpenURL, true
+		}
 		name = in.Name
 		return nil
 	})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if opened {
+		m.audit(r, "info", name, "Home Assistant address set to "+orNone(*req.OpenURL))
 	}
 	if old != name {
 		m.audit(r, "info", name, fmt.Sprintf("Renamed from %q", old))
@@ -693,6 +711,43 @@ func (m *Manager) apiRefresh(w http.ResponseWriter, r *http.Request) {
 		instanceView
 		CheckNote string `json:"check_note,omitempty"`
 	}{m.view(in, days, m.levelOf(r, id)), note})
+}
+
+func validOpenURL(u string) bool {
+	p, err := url.Parse(u)
+	return err == nil && len(u) <= 300 && (p.Scheme == "http" || p.Scheme == "https") && p.Host != "" && p.User == nil
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "automatic"
+	}
+	return s
+}
+
+func (m *Manager) apiSkip(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EntityIDs []string `json:"entity_ids"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	in, _, ok := m.need(w, r, lvlUpdate)
+	if !ok {
+		return
+	}
+	if err := m.skip(in, req.EntityIDs); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	what := "an update"
+	if len(req.EntityIDs) > 1 {
+		what = itoa(len(req.EntityIDs)) + " updates"
+	}
+	m.audit(r, "info", in.Name, "Skipped "+what)
+	m.refresh(in.ID)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (m *Manager) apiInstall(w http.ResponseWriter, r *http.Request) {

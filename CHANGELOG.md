@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- Repairs and failed integrations open a details window: the repair's description (or why setup failed), the last five warnings and errors from Home Assistant's system log for that integration (with count, source and traceback), and buttons to copy everything, open the logs filtered on the integration, and open the integration page or Repairs in Home Assistant.
+- Updates Home Assistant cannot install (for example Synology packages) get their own block "Install on the device itself", with a link to the device's own page (its configuration URL) and Skip, which calls `update.skip`.
+- The ⋮ menu always offers Open Home Assistant and lists Repairs. The address comes from, in order: an address you set (new menu item Home Assistant address), the external URL, Home Assistant Cloud remote access, the internal URL, the direct URL, or the local network address from the Supervisor.
+- The menu stays inside the window when the table is wider than the screen.
+- New connector request `skip` (update entities only). Log lines, device links and addresses need connector 0.7.0.
+
 ## 0.6.0
 
 - "Check now" and "Check all instances now" ask Home Assistant to look for new versions: on HA OS and Supervised the app store is reloaded, then every update entity is refreshed. Before, a new app version (such as a new connector) only showed up after the Supervisor's own check, which can take hours.

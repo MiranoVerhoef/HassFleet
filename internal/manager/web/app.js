@@ -27,6 +27,12 @@ const P = {
   copy: "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z",
   open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
   backup: "M12,3A9,9 0 0,0 3,12H0L4,16L8,12H5A7,7 0 0,1 12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19C10.5,19 9.09,18.5 7.94,17.7L6.5,19.14C8.04,20.3 9.94,21 12,21A9,9 0 0,0 21,12A9,9 0 0,0 12,3M14,12A2,2 0 0,0 12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12Z",
+  back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
+  pencil: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
+  info: "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z",
+  sun: "M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,2L14.39,5.42C13.65,5.15 12.84,5 12,5C11.16,5 10.35,5.15 9.61,5.42L12,2M3.34,7L7.5,6.65C6.9,7.16 6.36,7.78 5.94,8.5C5.5,9.24 5.25,10 5.11,10.79L3.34,7M3.36,17L5.12,13.23C5.26,14 5.53,14.78 5.95,15.5C6.37,16.24 6.91,16.86 7.5,17.37L3.36,17M20.65,7L18.88,10.79C18.74,10 18.47,9.23 18.05,8.5C17.63,7.78 17.1,7.15 16.5,6.64L20.65,7M20.64,17L16.5,17.36C17.09,16.85 17.62,16.22 18.04,15.5C18.46,14.77 18.73,14 18.87,13.21L20.64,17M12,22L9.59,18.56C10.33,18.83 11.14,19 12,19C12.82,19 13.63,18.83 14.37,18.56L12,22Z",
+  moon: "M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z",
+  auto: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20V4Z",
   logout: "M17 7L15.59 8.41L18.17 11H8V13H18.17L15.59 15.58L17 17L22 12M4 5H12V3H4C2.9 3 2 3.9 2 5V19C2 20.1 2.9 21 4 21H12V19H4V5Z",
 };
 const ic = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[name]}"/></svg>`;
@@ -103,6 +109,18 @@ async function copyText(text, fallbackEl) {
   toast("Press Ctrl+C to copy the selected text");
 }
 
+// ---- theme ------------------------------------------------------------------
+const THEME_LABEL = { auto: "Follow system", light: "Light", dark: "Dark" };
+const THEME_ICON = { auto: "auto", light: "sun", dark: "moon" };
+function getTheme() { try { return localStorage.getItem("hf-theme") || "auto"; } catch (_) { return "auto"; } }
+function setTheme(t) {
+  try { if (t === "auto") localStorage.removeItem("hf-theme"); else localStorage.setItem("hf-theme", t); } catch (_) { /* not saved */ }
+  if (t === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", t);
+  const b = $("[data-a=theme]");
+  if (b) { b.innerHTML = ic(THEME_ICON[t]); b.title = b.ariaLabel = `Theme: ${THEME_LABEL[t]} (click to change)`; }
+}
+
 function isLoopback(addr) {
   const host = String(addr || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
   return host === "localhost" || host === "::1" || host.startsWith("127.");
@@ -126,8 +144,17 @@ const MODE_LABEL = { app: "Connector app", docker: "Docker connector", direct: "
 
 function route() {
   const h = location.hash.replace(/^#\/?/, "");
+  if (h.startsWith("instance/")) { S.detailId = decodeURIComponent(h.slice(9)); return "instance"; }
   return ["fleet", "updates", "repairs", "activity", "settings"].includes(h) ? h : "fleet";
 }
+
+// The address to open an instance's own Home Assistant, if one is known.
+function haURL(i) {
+  const st = i.status || {};
+  for (const u of [st.external_url, st.internal_url, i.url]) if (u && /^https?:\/\//i.test(u)) return u;
+  return "";
+}
+function openHA(i) { const u = haURL(i); if (u) window.open(u, "_blank", "noopener"); }
 
 async function loadMe() { S.me = await api("GET", "/api/state"); }
 async function loadInstances() {
@@ -584,7 +611,7 @@ function counts() {
 const TITLES = { fleet: "Fleet", updates: "Updates", repairs: "Repairs", activity: "Activity", settings: "Settings" };
 
 function navHtml() {
-  const r = route(), c = counts();
+  const r = route() === "instance" ? "fleet" : route(), c = counts();
   const nav = (id, icon, label, badge) => `<a href="#/${id}" class="${r === id ? "sel" : ""}">${ic(icon)}<span class="lbl">${label}</span>${badge ? `<span class="badge">${badge}</span>` : ""}</a>`;
   return `${nav("fleet", "fleet", "Fleet", c.offline ? `${c.offline} offline` : "")}
         ${nav("updates", "update", "Updates", c.updates)}
@@ -607,8 +634,10 @@ function renderShell() {
     <div class="main">
       <header class="topbar">
         <button class="icon-btn menu-btn" data-a="nav" aria-label="Open menu">${ic("menu")}</button>
-        <h1>${TITLES[r]}</h1>
-        ${r !== "settings" && r !== "activity" ? `<button class="icon-btn" data-a="check-all" aria-label="Check all instances now" title="Check all instances now">${ic("refresh")}</button>` : ""}
+        ${r === "instance" ? `<a class="icon-btn back" href="#/fleet" aria-label="Back to Fleet" title="Back to Fleet">${ic("back")}</a>` : ""}
+        <h1>${r === "instance" ? esc((S.instances.find((x) => x.id === S.detailId) || {}).name || "Instance") : TITLES[r]}</h1>
+        ${["fleet", "updates", "repairs"].includes(r) ? `<button class="icon-btn" data-a="check-all" aria-label="Check all instances now" title="Check all instances now">${ic("refresh")}</button>` : ""}
+        <button class="icon-btn" data-a="theme" aria-label="Theme: ${THEME_LABEL[getTheme()]} (click to change)" title="Theme: ${THEME_LABEL[getTheme()]} (click to change)">${ic(THEME_ICON[getTheme()])}</button>
       </header>
       <div id="page"></div>
     </div>
@@ -625,6 +654,7 @@ function renderPage() {
   else if (r === "repairs") page.innerHTML = repairsPage();
   else if (r === "activity") page.innerHTML = activityPage();
   else if (r === "settings") page.innerHTML = settingsPage();
+  else if (r === "instance") page.innerHTML = instancePage();
   const s = $("#fleet-search");
   if (s && document.activeElement !== s) { s.value = S.filter; }
 }
@@ -660,7 +690,7 @@ function fleetPage() {
     let backup = "–";
     if (st && st.backup.available) backup = st.backup.last_backup ? ago(st.backup.last_backup) : "None";
     else if (st) backup = "Not available";
-    return `<tr class="${i.id === S.selected ? "sel" : ""}" data-a="select" data-id="${esc(i.id)}">
+    return `<tr class="${i.id === S.selected ? "sel" : ""}" data-a="select" data-id="${esc(i.id)}" title="Double-click for details">
       <th scope="row"><div>${esc(i.name)}</div><div class="cell-2">${esc(subline(i))}</div></th>
       <td>${statusCell(i)}</td>
       <td>${st ? esc(st.version) : "–"}</td>
@@ -742,7 +772,95 @@ function infoCard(i) {
     <div class="card-actions"><span></span><div class="right">
       <button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>
       ${i.mode !== "direct" ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
+      ${haURL(i) ? `<a class="btn plain" href="${esc(haURL(i))}" target="_blank" rel="noopener">${ic("open", "xs")}Open Home Assistant</a>` : ""}
+      <a class="btn plain" href="#/instance/${encodeURIComponent(i.id)}">Details</a>
     </div></div></section>`;
+}
+
+// ---- instance page -------------------------------------------------------------------
+
+function gb(n) { return n >= 100 ? `${Math.round(n)} GB` : `${(+n).toFixed(1)} GB`; }
+
+function instancePage() {
+  const i = S.instances.find((x) => x.id === S.detailId);
+  if (!i) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">This instance no longer exists. <a href="#/fleet">Back to Fleet</a></div></div></div>`;
+  const st = i.status;
+  const url = haURL(i);
+  const ups = st ? st.updates.length : null, reps = st ? st.issues.length : null;
+  let backup = "–";
+  if (st && st.backup.available) backup = st.backup.last_backup ? ago(st.backup.last_backup) : "None";
+  else if (st) backup = "Not available";
+  const fact = (k, v) => `<div class="fact"><span>${k}</span>${v}</div>`;
+  const hero = `<section class="card">
+    <div class="hero"><div class="hero-main"><div class="hero-name">${esc(i.name)}</div><div class="muted">${esc(subline(i))}</div></div>${statusCell(i)}</div>
+    <div class="facts">
+      ${fact("Version", st ? esc(st.version) : "–")}
+      ${fact("Updates", ups === null ? "–" : ups ? `<span class="link-strong">${ups} available</span>` : "Up to date")}
+      ${fact("Repairs", reps === null ? "–" : reps ? `<span class="err-text">${reps}</span>` : "None")}
+      ${fact("Last backup", `<span class="${i.backup_overdue ? "err-text" : ""}">${esc(backup)}</span>`)}
+    </div>
+    <div class="card-actions"><span class="muted">${st ? `Checked ${esc(ago(st.checked_at))}` : "Not checked yet"}</span><div class="right">
+      <button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>
+      ${i.mode !== "direct" ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
+      ${url ? `<a class="btn filled" href="${esc(url)}" target="_blank" rel="noopener">${ic("open", "xs")}Open Home Assistant</a>` : ""}
+    </div></div></section>`;
+  return `<div class="content narrow">${hero}
+    <div class="cards">${updatesCard(i)}${repairsCard(i)}</div>
+    <div class="cards">${systemCard(i)}${connectionCard(i)}</div>
+    <div class="cards">${instanceActivityCard(i)}</div></div>`;
+}
+
+function kvCard(title, rows, foot) {
+  const body = rows.filter((r) => r && r[1] !== "" && r[1] != null).map(([k, v]) => `<div class="k">${k}</div><div>${v}</div>`).join("");
+  return `<section class="card"><h2>${title}</h2>${body ? `<div class="kv">${body}</div>` : `<div class="empty">No data yet.</div>`}${foot || ""}</section>`;
+}
+
+function systemCard(i) {
+  const st = i.status;
+  if (!st) return kvCard("System", []);
+  const h = st.host;
+  let disk = "";
+  if (h && h.disk_total) {
+    const pct = Math.min(100, Math.round((h.disk_used / h.disk_total) * 100));
+    disk = `${gb(h.disk_used)} of ${gb(h.disk_total)} used (${pct}%)<div class="meter ${pct >= 90 ? "high" : ""}"><span style="width:${pct}%"></span></div>`;
+  }
+  const old = i.mode !== "direct" && !st.entities;
+  return kvCard("System", [
+    ["Home Assistant", esc(st.version)],
+    ["Installation", esc(st.install_type)],
+    ["Operating system", st.os_version ? `Home Assistant OS ${esc(st.os_version)}` : h && h.os ? esc(h.os) : ""],
+    ["Supervisor", esc(st.supervisor_version || "")],
+    ["Machine", esc(st.machine || "")],
+    ["Host name", esc((h && h.hostname) || i.hostname || "")],
+    ["Disk", disk],
+    ["Location", esc(st.location_name || "")],
+    ["Time zone", esc(st.time_zone || "")],
+    ["Integrations", st.integrations ? String(st.integrations) : ""],
+    ["Entities", st.entities ? String(st.entities) : ""],
+  ], old ? `<div class="card-actions"><span class="muted">Update the HassFleet Connector on this instance to see more details.</span></div>` : "");
+}
+
+function connectionCard(i) {
+  const st = i.status || {};
+  const link = (u) => (u && /^https?:\/\//i.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener" class="mono">${esc(u)}</a>` : "");
+  return kvCard("Connection", [
+    ["Type", esc(MODE_LABEL[i.mode] || i.mode)],
+    ["Connector", esc(i.connector_version || "")],
+    ["Connected", i.online && i.since ? esc(ago(i.since)) : i.online ? "Yes" : `<span class="err-text">No</span>${i.last_ok ? ` · last seen ${esc(ago(i.last_ok))}` : ""}`],
+    ["Connects from", esc((i.remote || "").replace(/:\d+$/, ""))],
+    ["URL", link(i.url)],
+    ["External URL", link(st.external_url)],
+    ["Internal URL", link(st.internal_url)],
+    ["Problem", i.last_error ? `<span class="err-text">${esc(i.last_error)}</span>` : ""],
+    ["Note", st.warnings && st.warnings.length ? esc(st.warnings.join(" ")) : ""],
+  ]);
+}
+
+function instanceActivityCard(i) {
+  const list = S.events.filter((e) => e.instance === i.name).slice(0, 15);
+  return `<section class="card"><h2>Activity</h2>${list.length ? list.map((e) => `
+    <div class="li short"><span class="avatar-ic ${e.level === "info" ? "blue" : "red"}">${ic(e.level === "info" ? "history" : "alert")}</span>
+      <div class="txt"><div>${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}</div></div></div>`).join("") : `<div class="empty">Nothing yet.</div>`}</section>`;
 }
 
 function detailCards(i) {
@@ -773,7 +891,13 @@ function activityPage() {
 function settingsPage() {
   const s = S.settings;
   if (!s) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Loading…</div></div></div>`;
+  const t = getTheme();
   return `<div class="content narrow">
+    <section class="card"><h2>Appearance</h2><div class="card-content">
+      <div class="theme-choices" role="radiogroup" aria-label="Theme">${["auto", "light", "dark"].map((v) => `
+        <label><input type="radio" name="theme" value="${v}" ${t === v ? "checked" : ""}>${ic(THEME_ICON[v], "s")}${THEME_LABEL[v]}</label>`).join("")}</div>
+      <p class="muted" style="margin:12px 0 0;font-size:12px">Saved in this browser.</p>
+    </div></section>
     <form class="card" id="set-form"><h2>Connectors</h2><div class="card-content">
       <div class="field"><label for="pa">Domain or IP address for connectors</label><input id="pa" value="${esc(s.public_address)}"><span class="hint">Where connectors dial in. Used in new connection keys.</span></div>
       <div class="field"><label for="ps">Check every (seconds)</label><input id="ps" type="number" min="30" max="3600" value="${esc(s.poll_seconds)}"></div>
@@ -793,7 +917,7 @@ function settingsPage() {
 async function refreshAll() {
   try {
     await loadInstances();
-    if (route() === "activity") S.events = await api("GET", "/api/events");
+    if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events");
   } catch (_) { /* shown on next render */ }
   if (!S.me || !S.me.logged_in || !S.me.setup_done || $("#dialog")) return;
   if ($(".shell")) {
@@ -816,10 +940,29 @@ document.addEventListener("click", async (e) => {
   }
   e.preventDefault();
   switch (a) {
+    case "theme": {
+      const order = ["auto", "light", "dark"];
+      const next = order[(order.indexOf(getTheme()) + 1) % order.length];
+      setTheme(next); toast(`Theme: ${THEME_LABEL[next]}`);
+      break;
+    }
     case "nav": S.navOpen = !S.navOpen; $(".shell")?.classList.toggle("open", S.navOpen); break;
     case "logout": await api("POST", "/api/logout").catch(() => {}); S.me.logged_in = false; render(); break;
     case "add": openAddWizard(); break;
-    case "select": if (e.target.closest("button")) break; S.selected = id; renderPage(); break;
+    case "select": {
+      if (e.target.closest("button, a, input")) break;
+      // Two clicks on the same row within 450 ms open its page. A native
+      // dblclick does not fire because the first click re-renders the row.
+      const now = Date.now();
+      if (S.lastClick && S.lastClick.id === id && now - S.lastClick.t < 450) {
+        S.lastClick = null;
+        location.hash = `#/instance/${encodeURIComponent(id)}`;
+        break;
+      }
+      S.lastClick = { id, t: now };
+      if (S.selected !== id) { S.selected = id; renderPage(); }
+      break;
+    }
     case "backup-toggle": S.backupFirst = !S.backupFirst; renderPage(); break;
     case "check-all": {
       toast("Checking all instances…");
@@ -852,19 +995,25 @@ document.addEventListener("click", async (e) => {
       if (!inst) break;
       S.selected = id;
       const items = [
+        { icon: "info", label: "Details", run: () => { location.hash = `#/instance/${encodeURIComponent(id)}`; } },
+      ];
+      if (haURL(inst)) items.push({ icon: "open", label: "Open Home Assistant", run: () => openHA(inst) });
+      items.push(
         { icon: "refresh", label: "Check now", run: async () => { await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message)); refreshAll(); } },
-        { icon: "cog", label: "Rename", run: async () => {
+        { icon: "pencil", label: "Rename", run: async () => {
           const name = await promptDialog("Rename instance", "Name", inst.name);
           if (name !== null) { await api("PATCH", `/api/instances/${id}`, { name }).catch((err) => toast(err.message)); refreshAll(); }
         } },
-      ];
+      );
       if (inst.mode !== "direct") items.push({ icon: "lan", label: "New connection key", run: () => openAddWizard(inst) });
       items.push({ icon: "close", label: "Remove", danger: true, run: async () => {
         const ok = await confirmDialog(`Remove ${inst.name}?`, "HassFleet stops watching this instance and its connector is disconnected. You can add it again later with a new key.", "Remove", true);
         if (ok) { await api("DELETE", `/api/instances/${id}`).catch((err) => toast(err.message)); refreshAll(); }
       } });
+      // Re-rendering replaces the button, so anchor the menu to the new one.
       renderPage();
-      openMenu(el, items);
+      const anchor = document.querySelector(`[data-a="row-menu"][data-id="${CSS.escape(id)}"]`) || el;
+      openMenu(anchor, items);
       break;
     }
   }
@@ -906,8 +1055,12 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("hashchange", async () => {
   S.navOpen = false;
   if (route() === "settings") S.settings = await api("GET", "/api/settings").catch(() => null);
-  if (route() === "activity") S.events = await api("GET", "/api/events").catch(() => []);
+  if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events").catch(() => []);
   if (S.me && S.me.logged_in && S.me.setup_done) renderShell();
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.name === "theme") setTheme(e.target.value);
 });
 
 // Keep the fleet fresh while the page is open.
@@ -923,7 +1076,7 @@ setInterval(() => {
     if (S.me.logged_in && S.me.setup_done) {
       await loadInstances();
       if (route() === "settings") S.settings = await api("GET", "/api/settings");
-      if (route() === "activity") S.events = await api("GET", "/api/events");
+      if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events");
     }
     render();
   } catch (err) {

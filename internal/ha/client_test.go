@@ -36,6 +36,12 @@ func TestStatus(t *testing.T) {
 	if !st.Backup.Available || st.Backup.Count != 2 || st.Backup.LastBackup == nil || st.Backup.LastBackup.Day() != 9 {
 		t.Fatalf("backup = %+v", st.Backup)
 	}
+	if st.ExternalURL != "https://thuis.example.nl" || st.InternalURL != "" || st.TimeZone != "Europe/Amsterdam" {
+		t.Fatalf("urls/tz = %q %q %q", st.ExternalURL, st.InternalURL, st.TimeZone)
+	}
+	if st.Integrations != 4 || st.Entities == 0 {
+		t.Fatalf("integrations = %d (want 4), entities = %d", st.Integrations, st.Entities)
+	}
 }
 
 func TestBadToken(t *testing.T) {

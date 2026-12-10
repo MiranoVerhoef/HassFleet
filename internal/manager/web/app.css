@@ -16,9 +16,10 @@
   --success: #43a047;
   --warning: #ffa600;
   --radius-card: 12px;
+  color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --primary-text-on: #4fc3f7;
     --primary-tint: rgba(0, 154, 199, .2);
     --text: #e1e1e1;
@@ -29,7 +30,21 @@
     --card: #1c1c1c;
     --input-fill: #282828;
     --error-text: #ff8a80;
+    color-scheme: dark;
   }
+}
+:root[data-theme=dark] {
+    --primary-text-on: #4fc3f7;
+  --primary-tint: rgba(0, 154, 199, .2);
+  --text: #e1e1e1;
+  --text2: #9b9b9b;
+  --icon: rgba(225, 225, 225, .6);
+  --divider: rgba(225, 225, 225, .12);
+  --bg: #111111;
+  --card: #1c1c1c;
+  --input-fill: #282828;
+  --error-text: #ff8a80;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -100,7 +115,8 @@ svg.i.xs { width: 18px; height: 18px; }
   border-radius: 20px; border: 0; font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap;
 }
 .btn.filled { background: var(--primary-text-on); color: #fff; }
-@media (prefers-color-scheme: dark) { .btn.filled { color: #0b1a2c; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .btn.filled { color: #0b1a2c; } }
+:root[data-theme=dark] .btn.filled { color: #0b1a2c; }
 .btn.plain { background: transparent; color: var(--primary-text-on); padding: 0 12px; }
 .btn.plain:hover { background: var(--primary-tint); }
 .btn.outlined { background: transparent; color: var(--text); border: 1px solid var(--divider); }
@@ -190,7 +206,8 @@ ol.steps > li > div { flex: 1; min-width: 0; padding-top: 3px; }
 .addr-btns { display: flex; gap: 4px; padding-bottom: 22px; }
 .form-warn { margin: 0 0 12px; color: #b35900; font-size: 13px; }
 .form-warn[hidden] { display: none; }
-@media (prefers-color-scheme: dark) { .form-warn { color: #ffb74d; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .form-warn { color: #ffb74d; } }
+:root[data-theme=dark] .form-warn { color: #ffb74d; }
 .waiting { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; background: var(--input-fill); }
 .waiting.ok { background: rgba(67, 160, 71, .12); }
 .waiting.ok svg { color: var(--success); }
@@ -227,3 +244,26 @@ ol.steps > li > div { flex: 1; min-width: 0; padding-top: 3px; }
 .popmenu button.danger { color: var(--error-text); }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff; padding: 14px 20px; border-radius: 4px; z-index: 70; box-shadow: 0 4px 16px rgba(0,0,0,.3); max-width: calc(100vw - 32px); }
+
+/* instance page */
+.hero { display: flex; align-items: center; gap: 16px; padding: 20px 16px 8px; }
+.hero-main { flex: 1; min-width: 0; }
+.hero-name { font-size: 28px; line-height: 36px; }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; padding: 8px 16px 16px; }
+.facts .fact span { display: block; color: var(--text2); font-size: 12px; }
+.facts .fact { font-size: 16px; }
+@media (max-width: 700px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kv { display: grid; grid-template-columns: minmax(120px, 38%) 1fr; gap: 0 16px; padding: 4px 16px 12px; }
+.kv > div { padding: 8px 0; border-bottom: 1px solid var(--divider); min-width: 0; overflow-wrap: anywhere; }
+.kv > div:nth-last-child(-n+2) { border-bottom: 0; }
+.kv .k { color: var(--text2); }
+.meter { height: 6px; border-radius: 3px; background: var(--input-fill); margin-top: 6px; overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--primary); }
+.meter.high > span { background: var(--error); }
+.topbar .back { margin-right: 4px; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+.theme-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-choices label { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--divider); border-radius: 8px; cursor: pointer; }
+.theme-choices label:has(input:checked) { border-color: var(--primary); background: var(--primary-tint); }
+.theme-choices input { accent-color: var(--primary-text-on); margin: 0; }
+table.dt tbody tr[data-a=select] { user-select: none; }

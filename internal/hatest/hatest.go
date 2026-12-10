@@ -79,7 +79,11 @@ func NewFake() *Fake {
 		}
 	}
 	mux.HandleFunc("GET /api/config", auth(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"version": "2026.11.3", "location_name": "Thuis"})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"version": "2026.11.3", "location_name": "Thuis", "time_zone": "Europe/Amsterdam",
+			"external_url": "https://thuis.example.nl", "internal_url": nil,
+			"components": []string{"template", "sensor.template", "mqtt", "zha", "backup"},
+		})
 	}))
 	mux.HandleFunc("GET /api/states", auth(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(states())

@@ -77,6 +77,24 @@ type Status struct {
 	Backup       BackupInfo `json:"backup"`
 	CheckedAt    time.Time  `json:"checked_at"`
 	Warnings     []string   `json:"warnings,omitempty"`
+
+	// Details for the instance page. Older connectors leave them empty.
+	ExternalURL       string    `json:"external_url,omitempty"`
+	InternalURL       string    `json:"internal_url,omitempty"`
+	TimeZone          string    `json:"time_zone,omitempty"`
+	Integrations      int       `json:"integrations,omitempty"`
+	Entities          int       `json:"entities,omitempty"`
+	OSVersion         string    `json:"os_version,omitempty"`
+	SupervisorVersion string    `json:"supervisor_version,omitempty"`
+	Host              *HostInfo `json:"host,omitempty"`
+}
+
+// HostInfo comes from the Supervisor; only on OS and Supervised installs.
+type HostInfo struct {
+	Hostname  string  `json:"hostname,omitempty"`
+	OS        string  `json:"os,omitempty"`
+	DiskTotal float64 `json:"disk_total,omitempty"` // GB
+	DiskUsed  float64 `json:"disk_used,omitempty"`  // GB
 }
 
 // New returns a client for baseURL using a long-lived or Supervisor token.
@@ -174,18 +192,38 @@ func (c *Client) Status(ctx context.Context) (*Status, error) {
 	st := &Status{CheckedAt: time.Now().UTC(), Updates: []Update{}, Issues: []Issue{}}
 
 	var cfg struct {
-		Version      string `json:"version"`
-		LocationName string `json:"location_name"`
+		Version      string   `json:"version"`
+		LocationName string   `json:"location_name"`
+		ExternalURL  *string  `json:"external_url"`
+		InternalURL  *string  `json:"internal_url"`
+		TimeZone     string   `json:"time_zone"`
+		Components   []string `json:"components"`
 	}
 	if err := c.do(ctx, c.http, "GET", c.BaseURL+"/api/config", nil, &cfg); err != nil {
 		return nil, err
 	}
-	st.Version, st.LocationName = cfg.Version, cfg.LocationName
+	st.Version, st.LocationName, st.TimeZone = cfg.Version, cfg.LocationName, cfg.TimeZone
+	if cfg.ExternalURL != nil {
+		st.ExternalURL = *cfg.ExternalURL
+	}
+	if cfg.InternalURL != nil {
+		st.InternalURL = *cfg.InternalURL
+	}
+	// Count integrations, not platforms ("sensor.template" belongs to "template").
+	domains := map[string]bool{}
+	for _, comp := range cfg.Components {
+		if i := strings.IndexByte(comp, '.'); i >= 0 {
+			comp = comp[i+1:]
+		}
+		domains[comp] = true
+	}
+	st.Integrations = len(domains)
 
 	var states []stateObj
 	if err := c.do(ctx, c.http, "GET", c.BaseURL+"/api/states", nil, &states); err != nil {
 		return nil, err
 	}
+	st.Entities = len(states)
 	hasOS, hasSupervisor := false, false
 	for _, s := range states {
 		if !strings.HasPrefix(s.EntityID, "update.") {
@@ -246,17 +284,30 @@ func (c *Client) Status(ctx context.Context) (*Status, error) {
 	if c.SupervisorURL != "" {
 		var info struct {
 			Data struct {
-				HassOS  *string `json:"hassos"`
-				Machine string  `json:"machine"`
+				HassOS     *string `json:"hassos"`
+				Machine    string  `json:"machine"`
+				Supervisor string  `json:"supervisor"`
 			} `json:"data"`
 		}
 		if err := c.do(ctx, c.http, "GET", c.SupervisorURL+"/info", nil, &info); err == nil {
 			if info.Data.HassOS != nil {
 				st.InstallType = "Home Assistant OS"
+				st.OSVersion = *info.Data.HassOS
 			} else {
 				st.InstallType = "Supervised"
 			}
-			st.Machine = info.Data.Machine
+			st.Machine, st.SupervisorVersion = info.Data.Machine, info.Data.Supervisor
+		}
+		var host struct {
+			Data struct {
+				Hostname  string  `json:"hostname"`
+				OS        string  `json:"operating_system"`
+				DiskTotal float64 `json:"disk_total"`
+				DiskUsed  float64 `json:"disk_used"`
+			} `json:"data"`
+		}
+		if err := c.do(ctx, c.http, "GET", c.SupervisorURL+"/host/info", nil, &host); err == nil {
+			st.Host = &HostInfo{Hostname: host.Data.Hostname, OS: host.Data.OS, DiskTotal: host.Data.DiskTotal, DiskUsed: host.Data.DiskUsed}
 		}
 	}
 

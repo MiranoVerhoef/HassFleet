@@ -418,6 +418,7 @@ type instanceView struct {
 	Updating         bool       `json:"updating"`
 	ConnectorVersion string     `json:"connector_version,omitempty"`
 	Hostname         string     `json:"hostname,omitempty"`
+	Remote           string     `json:"remote,omitempty"`
 	Status           *ha.Status `json:"status,omitempty"`
 	BackupOverdue    bool       `json:"backup_overdue"`
 }
@@ -445,7 +446,7 @@ func (m *Manager) view(in Instance, backupDays int) instanceView {
 	}
 	v.LastError, v.Status = l.lastError, l.status
 	v.Updating = !l.updating.IsZero()
-	v.ConnectorVersion, v.Hostname = l.connectorVersion, l.hostname
+	v.ConnectorVersion, v.Hostname, v.Remote = l.connectorVersion, l.hostname, l.remote
 	if s := l.status; s != nil && s.Backup.Available {
 		v.BackupOverdue = s.Backup.LastBackup == nil || time.Since(*s.Backup.LastBackup) > time.Duration(backupDays)*24*time.Hour
 	}

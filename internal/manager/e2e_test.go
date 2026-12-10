@@ -206,7 +206,8 @@ func TestAPISetupAndAuth(t *testing.T) {
 	if r, _ := do("POST", "/api/2fa/confirm", `{"code":"000000"}`, cookie, true); r.StatusCode != 400 && totpAt(secret, time.Now().Unix()/30) != "000000" {
 		t.Fatalf("wrong first code: %d", r.StatusCode)
 	}
-	r, out = do("POST", "/api/2fa/confirm", `{"code":"`+totpAt(secret, time.Now().Unix()/30)+`"}`, cookie, true)
+	setupCode := totpAt(secret, time.Now().Unix()/30)
+	r, out = do("POST", "/api/2fa/confirm", `{"code":"`+setupCode+`"}`, cookie, true)
 	if r.StatusCode != 200 {
 		t.Fatalf("2fa confirm: %d %v", r.StatusCode, out)
 	}
@@ -242,8 +243,7 @@ func TestAPISetupAndAuth(t *testing.T) {
 		t.Fatalf("instances with password only: %d", r.StatusCode)
 	}
 	// The code used for setup cannot be used again.
-	used := totpAt(secret, time.Now().Unix()/30)
-	if r, _ := do("POST", "/api/login/mfa", `{"code":"`+used+`"}`, pending, true); r.StatusCode != 401 {
+	if r, _ := do("POST", "/api/login/mfa", `{"code":"`+setupCode+`"}`, pending, true); r.StatusCode != 401 {
 		t.Fatalf("replayed code accepted: %d", r.StatusCode)
 	}
 	// A recovery code works once.

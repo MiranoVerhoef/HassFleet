@@ -407,7 +407,17 @@ func (m *Manager) pending(states ...string) func(r *http.Request) (*session, str
 // audit records something a person did, with who and from where.
 func (m *Manager) audit(r *http.Request, level, instance, text string) {
 	u := currentUser(r)
-	m.addEvent(Event{Level: level, Instance: instance, Text: text, User: u.Name, IP: clientIP(r)})
+	m.addEvent(Event{Level: level, Instance: instance, Text: text, User: u.Name, IP: clientIP(r), Kind: auditKind(text)})
+}
+
+// auditKind marks account and access changes as security notifications.
+func auditKind(text string) string {
+	for _, p := range []string{"Password changed", "Passkey ", "New recovery codes", "Invite link made", "Rights of ", "User ", "Sign-in reset link", "New connection key", "Notification settings"} {
+		if strings.HasPrefix(text, p) {
+			return kindSecurity
+		}
+	}
+	return ""
 }
 
 // ---- first-run setup code ---------------------------------------------------------
@@ -650,7 +660,7 @@ func (m *Manager) apiLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if hash == "" || bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
 		m.sessions.fail(lockKeysIP(ip), lockKeysUser(req.Username))
-		m.addEvent(Event{Level: "warning", Text: fmt.Sprintf("Failed login for %q", trimTo(req.Username, 40)), IP: ip})
+		m.addEvent(Event{Level: "warning", Text: fmt.Sprintf("Failed login for %q", trimTo(req.Username, 40)), IP: ip, Kind: kindSecurity})
 		writeErr(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
@@ -699,7 +709,7 @@ func (m *Manager) apiLoginMFA(w http.ResponseWriter, r *http.Request) {
 			m.sessions.drop(tok)
 			clearSessionCookies(w, r)
 		}
-		m.addEvent(Event{Level: "warning", Text: "Wrong two-factor code", User: name, IP: ip})
+		m.addEvent(Event{Level: "warning", Text: "Wrong two-factor code", User: name, IP: ip, Kind: kindSecurity})
 		writeErr(w, http.StatusUnauthorized, "that code is not right")
 		return
 	}
@@ -807,7 +817,7 @@ func (m *Manager) apiTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 	setSessionCookie(w, r, newTok)
 	if ss.state == stateFull {
 		m.sessions.dropUser(ss.userID, newTok)
-		m.addEvent(Event{Level: "info", Text: "Authenticator app replaced", User: name, IP: clientIP(r)})
+		m.addEvent(Event{Level: "info", Text: "Authenticator app replaced", User: name, IP: clientIP(r), Kind: kindSecurity})
 	} else {
 		m.signedIn(ss.userID)
 		m.addEvent(Event{Level: "info", Text: "Two-factor sign-in set up", User: name, IP: clientIP(r)})
@@ -1098,12 +1108,12 @@ func (m *Manager) apiPasskeyLoginFinish(w http.ResponseWriter, r *http.Request) 
 	cred, err := wa.FinishDiscoverableLogin(handler, *pl.data, r)
 	if err != nil || cred == nil {
 		m.sessions.fail(lockKeysIP(ip))
-		m.addEvent(Event{Level: "warning", Text: "Failed passkey sign-in", IP: ip})
+		m.addEvent(Event{Level: "warning", Text: "Failed passkey sign-in", IP: ip, Kind: kindSecurity})
 		writeErr(w, http.StatusUnauthorized, "the passkey was not accepted")
 		return
 	}
 	if cred.Authenticator.CloneWarning {
-		m.addEvent(Event{Level: "error", Text: "Passkey refused: its counter went backwards (possible copy)", User: name, IP: ip})
+		m.addEvent(Event{Level: "error", Text: "Passkey refused: its counter went backwards (possible copy)", User: name, IP: ip, Kind: kindSecurity})
 		writeErr(w, http.StatusUnauthorized, "the passkey was not accepted")
 		return
 	}

@@ -26,6 +26,10 @@ const (
 	OpPing    = "ping"
 	OpStatus  = "status"
 	OpInstall = "install"
+	// Since connector 0.5.0: list notify services, and send a message with
+	// one of them. Nothing else in the notify domain or elsewhere.
+	OpNotifyServices = "notify_services"
+	OpNotify         = "notify"
 )
 
 // Hello is the first message a connector sends after the TLS handshake.
@@ -55,6 +59,9 @@ type Request struct {
 	Op        string   `json:"op"`
 	EntityIDs []string `json:"entity_ids,omitempty"`
 	Backup    bool     `json:"backup,omitempty"`
+	Service   string   `json:"service,omitempty"` // OpNotify: notify service name
+	Title     string   `json:"title,omitempty"`
+	Message   string   `json:"message,omitempty"`
 }
 
 // Response answers one Request.
@@ -62,6 +69,8 @@ type Response struct {
 	OK     bool       `json:"ok"`
 	Error  string     `json:"error,omitempty"`
 	Status *ha.Status `json:"status,omitempty"`
+	// OpNotifyServices
+	Services []string `json:"services,omitempty"`
 }
 
 // Write sends v as one length-prefixed JSON frame.

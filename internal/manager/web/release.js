@@ -2,6 +2,16 @@
 // a test checks that the current version has one.
 const RELEASES = [
   {
+    version: "0.5.0",
+    notes: [
+      "Notifications: get told when an instance is offline, an integration fails to set up, an update is done or did not work, new updates come in, a backup is too old, or someone fails to sign in.",
+      "Send them to your phone through Home Assistant's notify service, or by e-mail through your own mail server.",
+      "Choose under Settings › Notifications what you want to hear about; each channel has a test button.",
+      "Alerts that come in together are bundled into one message.",
+      "Update the connector on the instance that sends notifications to 0.5.0.",
+    ],
+  },
+  {
     version: "0.4.0",
     notes: [
       "Integrations that failed to set up, such as a cloud integration that cannot reach its service, show up under Repairs and in the activity log. Update the connector to see them.",

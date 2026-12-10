@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Notifications under Settings › Notifications: an instance offline for a set number of minutes (and back), an integration that fails to set up (and works again), updates done or not done, new updates, a backup that is too old, and sign-in problems or account changes. Alerts within 20 seconds of each other are bundled into one message.
+- Send through Home Assistant's notify service on an instance of your choice (for example the Companion app on your phone), or by e-mail through your own SMTP server. Each channel has a test button and shows when it last sent or why it failed.
+- The connector can list `notify` services and send a message with one, and nothing else; this needs connector 0.5.0 on the instance that sends.
+
 ## 0.4.0
 
 - Integrations that failed to set up (for example a cloud integration that cannot reach its service) show under Repairs, count in the Repairs badge, and are logged in Activity when they break and when they work again. Needs connector 0.4.0.

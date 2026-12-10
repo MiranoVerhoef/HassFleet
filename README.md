@@ -75,6 +75,20 @@ Admins can do everything, including users, groups and settings. Users only see
 the instances they have a level for. Someone who lost their password or phone
 gets a reset link from an admin.
 
+## Notifications
+
+Under **Settings › Notifications** an admin chooses what to be told about:
+an instance offline for a few minutes, an integration that fails to set up,
+updates that finished or did not work, new updates, a backup that is too old,
+and sign-in problems or account changes. Alerts that follow each other
+closely are sent as one message.
+
+- **Home Assistant:** through a notify service on one of your instances, for
+  example `notify.mobile_app_<phone>` for the Companion app. The connector
+  only lists and calls `notify` services; it needs connector 0.5.0 or later.
+- **E-mail:** through your own SMTP server, with STARTTLS or TLS. The
+  password is stored encrypted.
+
 ## What works where
 
 | | HA OS / Supervised | Container | Direct |
@@ -87,7 +101,8 @@ gets a reset link from an admin.
 ## Security
 
 - The connector answers only a fixed list of requests: read status, install
-  the updates you selected. It cannot control devices, change configuration
+  the updates you selected, and send a message with a `notify` service. It
+  cannot control devices, change configuration
   or call other services, so even a compromised manager cannot take over an
   instance.
 - Connectors pin the manager's self-signed certificate (its fingerprint is

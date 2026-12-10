@@ -51,6 +51,10 @@ type live struct {
 	updating  time.Time
 	updFrom   map[string]ha.Update
 	updChecks int
+
+	// For notifications: since when it is offline, and whether that was told.
+	offlineSince    time.Time
+	offlineNotified bool
 }
 
 const updateGrace = 15 * time.Second
@@ -128,6 +132,8 @@ type Event struct {
 	Text     string    `json:"text"`
 	User     string    `json:"user,omitempty"` // who did it, for actions people take
 	IP       string    `json:"ip,omitempty"`
+	// Kind marks events that can be sent as a notification (see notify.go).
+	Kind string `json:"kind,omitempty"`
 }
 
 // Manager ties everything together.
@@ -142,6 +148,7 @@ type Manager struct {
 	events []Event
 
 	sessions  *sessions
+	notifier  notifier
 	setupCode string // printed in the log until the first account exists
 	dummyHash []byte // compared against for unknown usernames
 }
@@ -179,6 +186,7 @@ func (m *Manager) Run() error {
 	go func() { errc <- m.serveControl() }()
 	go func() { errc <- m.serveHTTP() }()
 	go m.pollLoop()
+	go m.watchOffline()
 	log.Printf("control port %s, certificate fingerprint %s", m.cfg.ControlAddr, m.fingerprint)
 	return <-errc
 }
@@ -213,6 +221,7 @@ func (m *Manager) addEvent(e Event) {
 	m.mu.Unlock()
 	_ = os.WriteFile(filepath.Join(m.cfg.DataDir, "events.json"), raw, 0o600)
 	log.Printf("[%s] %s %s", level, instance, text)
+	m.queueNotify(e)
 }
 
 func (m *Manager) getLive(id string) *live {
@@ -433,6 +442,8 @@ func (m *Manager) refresh(id string) {
 			st = resp.Status
 		}
 	}
+	backupDays := 7
+	m.store.View(func(d *Data) { backupDays = d.BackupDays })
 	var events []Event
 	m.mu.Lock()
 	l := m.getLive(id)
@@ -447,19 +458,30 @@ func (m *Manager) refresh(id string) {
 			if e.Reason != "" {
 				text += ": " + e.Reason
 			}
-			events = append(events, Event{Level: "error", Instance: in.Name, InstID: id, Text: text})
+			events = append(events, Event{Level: "error", Instance: in.Name, InstID: id, Text: text, Kind: kindIntegration})
 		}
 		for _, e := range fixed {
-			events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: fmt.Sprintf("Integration %s works again", e.Title)})
+			events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: fmt.Sprintf("Integration %s works again", e.Title), Kind: kindIntegration})
+		}
+		if news := newUpdates(l.status, st); len(news) > 0 {
+			events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: "New updates: " + strings.Join(news, ", "), Kind: kindUpdates})
+		}
+		if was, now, known := backupChange(l.status, st, backupDays, time.Now()); known && was != now {
+			if now {
+				events = append(events, Event{Level: "warning", Instance: in.Name, InstID: id, Kind: kindBackup,
+					Text: fmt.Sprintf("No backup in the last %d days", backupDays)})
+			} else {
+				events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: "A new backup was made", Kind: kindBackup})
+			}
 		}
 		l.status, l.lastOK, l.lastError = st, time.Now().UTC(), ""
 		if done, ok, failed := l.updateProgress(st, time.Now()); done {
 			l.updating, l.updFrom, l.updChecks = time.Time{}, nil, 0
 			if len(ok) > 0 {
-				events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: "Updated: " + strings.Join(ok, ", ")})
+				events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: "Updated: " + strings.Join(ok, ", "), Kind: kindUpdateDone})
 			}
 			if len(failed) > 0 {
-				events = append(events, Event{Level: "warning", Instance: in.Name, InstID: id, Text: "Not updated: " + strings.Join(failed, ", ") + ". Check the instance's logs."})
+				events = append(events, Event{Level: "warning", Instance: in.Name, InstID: id, Text: "Not updated: " + strings.Join(failed, ", ") + ". Check the instance's logs.", Kind: kindUpdateDone})
 			}
 		}
 	}
@@ -491,7 +513,7 @@ func (m *Manager) install(id string, entityIDs []string, backup bool, by ...stri
 		}
 		go func() {
 			if err := c.Install(context.Background(), entityIDs, backup); err != nil {
-				m.event("error", in.Name, "Update failed: "+err.Error())
+				m.addEvent(Event{Level: "error", Instance: in.Name, Text: "Update failed: " + err.Error(), Kind: kindUpdateDone})
 			}
 		}()
 	} else if _, err := m.call(id, proto.Request{Op: proto.OpInstall, EntityIDs: entityIDs, Backup: backup}, 30*time.Second); err != nil {
@@ -544,7 +566,7 @@ func (m *Manager) install(id string, entityIDs []string, backup bool, by ...stri
 			l := m.getLive(id)
 			l.updating, l.updFrom, l.updChecks = time.Time{}, nil, 0
 			m.mu.Unlock()
-			m.addEvent(Event{Level: "warning", Instance: in.Name, InstID: id, Text: "No word on the update after 24 minutes; check the instance"})
+			m.addEvent(Event{Level: "warning", Instance: in.Name, InstID: id, Text: "No word on the update after 24 minutes; check the instance", Kind: kindUpdateDone})
 		}
 	}()
 	return nil

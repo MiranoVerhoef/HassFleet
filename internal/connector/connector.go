@@ -202,6 +202,25 @@ func (c *Connector) serve(req proto.Request) proto.Response {
 			log.Printf("install finished")
 		}()
 		return proto.Response{OK: true}
+	case proto.OpNotifyServices:
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		list, err := c.Client.NotifyServices(ctx)
+		if err != nil {
+			return proto.Response{Error: err.Error()}
+		}
+		return proto.Response{OK: true, Services: list}
+	case proto.OpNotify:
+		// Only notify.<service>, with a bounded title and message.
+		if len(req.Title) > 200 || len(req.Message) > 4000 {
+			return proto.Response{Error: "message too long"}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := c.Client.Notify(ctx, req.Service, req.Title, req.Message); err != nil {
+			return proto.Response{Error: err.Error()}
+		}
+		return proto.Response{OK: true}
 	}
 	// Anything not listed above is refused: this is the allowlist.
 	return proto.Response{Error: "operation not allowed"}

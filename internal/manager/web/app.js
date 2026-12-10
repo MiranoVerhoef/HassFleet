@@ -35,6 +35,7 @@ const P = {
   folder: "M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z",
   link: "M3.9,12C3.9,10.29 5.29,8.9 7,8.9H11V7H7A5,5 0 0,0 2,12A5,5 0 0,0 7,17H11V15.1H7C5.29,15.1 3.9,13.71 3.9,12M8,13H16V11H8V13M17,7H13V8.9H17C18.71,8.9 20.1,10.29 20.1,12C20.1,13.71 18.71,15.1 17,15.1H13V17H17A5,5 0 0,0 22,12A5,5 0 0,0 17,7Z",
   key: "M7,14A2,2 0 0,1 5,12A2,2 0 0,1 7,10A2,2 0 0,1 9,12A2,2 0 0,1 7,14M12.65,10C11.83,7.67 9.61,6 7,6A6,6 0 0,0 1,12A6,6 0 0,0 7,18C9.61,18 11.83,16.33 12.65,14H17V18H21V14H23V10H12.65Z",
+  bell: "M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M14,21A2,2 0 0,1 12,23A2,2 0 0,1 10,21",
   shield: "M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9L10,17Z",
   download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
@@ -183,6 +184,7 @@ async function loadRouteData() {
   const r = route();
   if (r === "settings") await loadSettings();
   if (r === "settings" && S.settingsTab === "people") await loadUsers();
+  if (r === "settings" && S.settingsTab === "notifications") await loadNotify();
   if (r === "activity" || r === "instance") S.events = await api("GET", "/api/events").catch(() => []);
 }
 
@@ -1099,6 +1101,7 @@ function activityPage() {
 // Settings sections, like Home Assistant's Settings page.
 const SETTINGS = [
   { id: "people", icon: "account", color: "blue", title: "People", text: "Invite people, groups and rights", admin: true },
+  { id: "notifications", icon: "bell", color: "orange", title: "Notifications", text: "Alerts through Home Assistant or e-mail", admin: true },
   { id: "connectors", icon: "lan", color: "green", title: "Connectors", text: "Address connectors dial, checks and backup warning", admin: true },
   { id: "appearance", icon: "palette", color: "purple", title: "Appearance", text: "Light, dark or follow your system" },
   { id: "security", icon: "shield", color: "red", title: "Security", text: "Two-factor sign-in, passkeys, password and sessions" },
@@ -1112,6 +1115,7 @@ function settingsPage() {
   switch (S.settingsTab) {
     case "people": return usersPage();
     case "connectors": return connectorsSettings(s);
+    case "notifications": return notifySettings();
     case "appearance": return appearanceSettings();
     case "security": return securitySettings(s);
     case "about": return aboutPage();
@@ -1140,6 +1144,134 @@ function connectorsSettings(s) {
       <div class="field"><label for="bd">Warn when the last backup is older than (days)</label><input id="bd" type="number" min="1" max="90" value="${esc(s.backup_days)}"></div>
       <p class="muted" style="font-size:12px">Certificate fingerprint: <span class="mono">${esc(s.fingerprint)}</span></p>
     </div><div class="card-actions"><span></span><div class="right"><button class="btn filled" type="submit">Save</button></div></div></form></div>`;
+}
+
+// ---- notifications ------------------------------------------------------------------
+
+const NOTIFY_KINDS = [
+  ["offline", "An instance is offline", "After the minutes below, and again when it is back."],
+  ["integration", "An integration fails to set up", "For example a cloud integration that cannot reach its service; and when it works again."],
+  ["update_result", "An update is done or did not work", "What was updated, and what was not."],
+  ["updates", "New updates are available", "Once per new version."],
+  ["backup", "The last backup is too old", "Older than the backup warning under Connectors; and when a new one is made."],
+  ["security", "Sign-in problems and account changes", "Failed sign-ins, new passkeys, password, people and rights."],
+];
+
+async function loadNotify() {
+  S.notify = await api("GET", "/api/notify").catch(() => null);
+  S.notifyDraft = null;
+  const n = S.notify;
+  if (n && n.ha_instance && !(S.notifyServices || {})[n.ha_instance]) loadNotifyServices(n.ha_instance, false);
+}
+
+async function loadNotifyServices(id, rerender = true) {
+  S.notifyServices = S.notifyServices || {};
+  S.notifyServices[id] = { loading: true };
+  if (rerender) renderPage();
+  try { S.notifyServices[id] = { list: await api("GET", "/api/notify/services?instance=" + encodeURIComponent(id)) }; }
+  catch (err) { S.notifyServices[id] = { error: err.message }; }
+  if (route() === "settings" && S.settingsTab === "notifications") renderPage();
+}
+
+// readNotifyForm keeps what was typed, so a refresh does not lose it.
+function readNotifyForm() {
+  const f = $("#nt-form");
+  if (!f) return S.notifyDraft || S.notify;
+  const v = (id) => $("#" + id, f).value.trim();
+  const kinds = {};
+  NOTIFY_KINDS.forEach(([k]) => { kinds[k] = $("#nk-" + k, f).checked; });
+  return {
+    kinds, offline_minutes: +v("nom") || 5,
+    ha_enabled: $("#nha", f).checked, ha_instance: v("nhi"), ha_service: v("nhs"),
+    mail_enabled: $("#nml", f).checked, mail_host: v("nmh"), mail_port: +v("nmp") || 587, mail_security: v("nms"),
+    mail_user: v("nmu"), mail_password: $("#nmw", f).value, has_password: (S.notify || {}).has_password,
+    mail_from: v("nmf"), mail_to: v("nmt").split(/[,;\s]+/).filter(Boolean),
+    last_error: (S.notify || {}).last_error, last_sent: (S.notify || {}).last_sent,
+  };
+}
+
+function channelState(n, ch) {
+  const err = (n.last_error || {})[ch], sent = (n.last_sent || {})[ch];
+  if (err) return `<p class="err-text" style="margin:8px 0 0;font-size:12px">Last try failed: ${esc(err)}</p>`;
+  if (sent) return `<p class="muted" style="margin:8px 0 0;font-size:12px">Last sent ${esc(ago(sent))}.</p>`;
+  return "";
+}
+
+function notifySettings() {
+  if (!isAdmin()) return "";
+  const n = S.notifyDraft || S.notify;
+  if (!n) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Loading…</div></div></div>`;
+  const svc = (S.notifyServices || {})[n.ha_instance] || {};
+  const insts = (S.instances || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  let svcField;
+  if (!n.ha_instance) svcField = `<select id="nhs" class="select" disabled><option value="">Choose an instance first</option></select>`;
+  else if (svc.loading) svcField = `<select id="nhs" class="select" disabled><option value="${esc(n.ha_service)}">Loading…</option></select>`;
+  else if (svc.error) svcField = `<select id="nhs" class="select"><option value="${esc(n.ha_service)}">${esc(n.ha_service || "—")}</option></select><span class="hint err-text">${esc(svc.error)}</span>`;
+  else {
+    const list = svc.list || [];
+    const opts = list.includes(n.ha_service) || !n.ha_service ? list : [n.ha_service, ...list];
+    svcField = `<select id="nhs" class="select"><option value="">Choose…</option>${opts.map((s) => `<option value="${esc(s)}" ${s === n.ha_service ? "selected" : ""}>notify.${esc(s)}</option>`).join("")}</select>
+      <span class="hint">mobile_app_… sends to a phone with the Companion app. persistent_notification shows it in Home Assistant itself.</span>`;
+  }
+  const chk = (id, on, label, hint = "") => `<label class="check nk"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span><span class="t1">${label}</span>${hint ? `<span class="t2">${hint}</span>` : ""}</span></label>`;
+  return `<div class="content narrow"><form id="nt-form" autocomplete="off">
+    <section class="card"><h2>Notify me when</h2><div class="card-content">
+      ${NOTIFY_KINDS.map(([k, l, h]) => chk("nk-" + k, n.kinds[k], l, h)).join("")}
+      <div class="field" style="margin-top:12px"><label for="nom">Offline for at least (minutes)</label><input id="nom" type="number" min="1" max="1440" value="${esc(n.offline_minutes)}"><span class="hint">Short drops, such as a connector restarting for an update, are not sent.</span></div>
+      <p class="muted" style="margin:0;font-size:12px">Alerts that follow each other within 20 seconds are sent as one message.</p>
+    </div></section>
+
+    <section class="card"><h2>Home Assistant</h2><div class="card-content">
+      ${chk("nha", n.ha_enabled, "Send through Home Assistant", "Uses a notify service on one of your instances, for example your phone's Companion app.")}
+      <div class="nt-fields ${n.ha_enabled ? "" : "off"}">
+        <div class="field"><label for="nhi">Instance</label><select id="nhi" class="select"><option value="">Choose…</option>${insts.map((i) => `<option value="${esc(i.id)}" ${i.id === n.ha_instance ? "selected" : ""}>${esc(i.name)}</option>`).join("")}</select>
+          <span class="hint">Pick an instance that is online most of the time. Needs connector 0.5.0 or later.</span></div>
+        <div class="field"><label for="nhs">Notify service</label>${svcField}</div>
+        ${channelState(n, "ha")}
+      </div>
+    </div><div class="card-actions"><span></span><div class="right"><button class="btn plain" type="button" data-nt="test-ha" ${n.ha_enabled ? "" : "disabled"}>Send test</button></div></div></section>
+
+    <section class="card"><h2>E-mail</h2><div class="card-content">
+      ${chk("nml", n.mail_enabled, "Send by e-mail", "Through your own mail server (SMTP).")}
+      <div class="nt-fields ${n.mail_enabled ? "" : "off"}">
+        <div class="row2">
+          <div class="field grow"><label for="nmh">Mail server</label><input id="nmh" value="${esc(n.mail_host)}" placeholder="smtp.example.com"></div>
+          <div class="field port"><label for="nmp">Port</label><input id="nmp" type="number" min="1" max="65535" value="${esc(n.mail_port)}"></div>
+        </div>
+        <div class="field"><label for="nms">Encryption</label><select id="nms" class="select">
+          ${[["starttls", "STARTTLS (usually port 587)"], ["tls", "TLS (usually port 465)"], ["none", "None (only for a server on this machine)"]].map(([v, l]) => `<option value="${v}" ${v === n.mail_security ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="row2">
+          <div class="field grow"><label for="nmu">Username</label><input id="nmu" value="${esc(n.mail_user)}" autocomplete="off"><span class="hint">Leave empty if the server needs no sign-in.</span></div>
+          <div class="field grow"><label for="nmw">Password</label><input id="nmw" type="password" value="${esc(n.mail_password || "")}" autocomplete="new-password" placeholder="${n.has_password ? "Saved; type to replace" : ""}"><span class="hint">Stored encrypted.</span></div>
+        </div>
+        <div class="field"><label for="nmf">From</label><input id="nmf" value="${esc(n.mail_from)}" placeholder="HassFleet <fleet@example.com>"></div>
+        <div class="field"><label for="nmt">To</label><input id="nmt" value="${esc((n.mail_to || []).join(", "))}" placeholder="you@example.com"><span class="hint">Separate more addresses with commas.</span></div>
+        ${channelState(n, "mail")}
+      </div>
+    </div><div class="card-actions"><span></span><div class="right"><button class="btn plain" type="button" data-nt="test-mail" ${n.mail_enabled ? "" : "disabled"}>Send test</button></div></div></section>
+
+    <div class="form-end"><button class="btn filled" type="submit">Save</button></div>
+  </form></div>`;
+}
+
+async function saveNotify(quiet = false) {
+  const v = readNotifyForm();
+  const body = { ...v };
+  delete body.has_password; delete body.last_error; delete body.last_sent;
+  await api("PUT", "/api/notify", body);
+  await loadNotify();
+  if (!quiet) toast("Notifications saved");
+}
+
+async function testNotify(ch) {
+  try {
+    await saveNotify(true);
+    toast("Sending a test…");
+    await api("POST", "/api/notify/test", { channel: ch });
+    toast(ch === "ha" ? "Test sent through Home Assistant" : "Test e-mail sent");
+  } catch (err) { toast(err.message); }
+  S.notify = await api("GET", "/api/notify").catch(() => S.notify);
+  renderPage();
 }
 
 function securitySettings(s) {
@@ -1714,6 +1846,10 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("submit", async (e) => {
+  if (e.target.id === "nt-form") {
+    e.preventDefault();
+    try { await saveNotify(); renderPage(); } catch (err) { toast(err.message); }
+  }
   if (e.target.id === "set-form") {
     e.preventDefault();
     try {
@@ -1743,7 +1879,22 @@ window.addEventListener("hashchange", async () => {
   if (S.me && S.me.logged_in && S.me.setup_done) renderShell();
 });
 
+document.addEventListener("input", (e) => {
+  if (e.target.closest("#nt-form")) S.notifyDraft = readNotifyForm();
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-nt]");
+  if (b) testNotify(b.dataset.nt === "test-ha" ? "ha" : "mail");
+});
 document.addEventListener("change", (e) => {
+  if (e.target.closest("#nt-form")) {
+    S.notifyDraft = readNotifyForm();
+    if (e.target.id === "nhi") {
+      S.notifyDraft.ha_service = "";
+      if (e.target.value) loadNotifyServices(e.target.value); else renderPage();
+    }
+    if (["nha", "nml"].includes(e.target.id)) renderPage();
+  }
   if (e.target.name === "theme") setTheme(e.target.value);
 });
 

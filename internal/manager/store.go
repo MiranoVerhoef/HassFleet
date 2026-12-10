@@ -41,17 +41,18 @@ type Instance struct {
 
 // Data is everything persisted in hassfleet.json.
 type Data struct {
-	SetupDone     bool        `json:"setup_done"`
-	SetupStep     int         `json:"setup_step"`
-	AdminUser     string      `json:"admin_user,omitempty"` // before 0.2.0
-	AdminHash     string      `json:"admin_hash,omitempty"` // before 0.2.0
-	Users         []*User     `json:"users,omitempty"`
-	PublicAddress string      `json:"public_address,omitempty"`
-	PollSeconds   int         `json:"poll_seconds"`
-	BackupDays    int         `json:"backup_days"`
-	Instances     []*Instance `json:"instances"`
-	Groups        []*Group    `json:"groups,omitempty"`
-	Invites       []*Invite   `json:"invites,omitempty"`
+	SetupDone     bool            `json:"setup_done"`
+	SetupStep     int             `json:"setup_step"`
+	AdminUser     string          `json:"admin_user,omitempty"` // before 0.2.0
+	AdminHash     string          `json:"admin_hash,omitempty"` // before 0.2.0
+	Users         []*User         `json:"users,omitempty"`
+	PublicAddress string          `json:"public_address,omitempty"`
+	PollSeconds   int             `json:"poll_seconds"`
+	BackupDays    int             `json:"backup_days"`
+	Notify        *NotifySettings `json:"notify,omitempty"`
+	Instances     []*Instance     `json:"instances"`
+	Groups        []*Group        `json:"groups,omitempty"`
+	Invites       []*Invite       `json:"invites,omitempty"`
 }
 
 // Store guards Data and writes it atomically.

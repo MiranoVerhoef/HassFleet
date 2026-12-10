@@ -20,6 +20,14 @@ type Fake struct {
 	http.Handler
 	mu        sync.Mutex
 	installed []map[string]any
+	notified  []map[string]any
+}
+
+// Notified returns the notify calls so far, with "service" added.
+func (s *Fake) Notified() []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]map[string]any(nil), s.notified...)
 }
 
 // Server is a running fake Home Assistant.
@@ -87,6 +95,21 @@ func NewFake() *Fake {
 	}))
 	mux.HandleFunc("GET /api/states", auth(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(states())
+	}))
+	mux.HandleFunc("GET /api/services", auth(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"domain": "light", "services": map[string]any{"turn_on": map[string]any{}}},
+			{"domain": "notify", "services": map[string]any{"mobile_app_pixel": map[string]any{}, "persistent_notification": map[string]any{}, "send_message": map[string]any{}}},
+		})
+	}))
+	mux.HandleFunc("POST /api/services/notify/{service}", auth(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		body["service"] = r.PathValue("service")
+		s.mu.Lock()
+		s.notified = append(s.notified, body)
+		s.mu.Unlock()
+		_, _ = w.Write([]byte("[]"))
 	}))
 	mux.HandleFunc("POST /api/services/update/install", auth(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any

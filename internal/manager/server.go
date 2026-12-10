@@ -95,6 +95,10 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup/finish", m.admin(m.apiSetupFinish))
 	mux.HandleFunc("GET /api/settings", m.guard(m.apiGetSettings))
 	mux.HandleFunc("PUT /api/settings", m.admin(m.apiPutSettings))
+	mux.HandleFunc("GET /api/notify", m.admin(m.apiGetNotify))
+	mux.HandleFunc("PUT /api/notify", m.admin(m.apiPutNotify))
+	mux.HandleFunc("POST /api/notify/test", m.admin(m.apiTestNotify))
+	mux.HandleFunc("GET /api/notify/services", m.admin(m.apiNotifyServices))
 
 	mux.HandleFunc("GET /api/users", m.admin(m.apiListUsers))
 	mux.HandleFunc("PATCH /api/users/{id}", m.admin(m.apiUpdateUser))

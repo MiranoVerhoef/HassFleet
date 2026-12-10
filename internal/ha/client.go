@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -202,6 +203,43 @@ func (c *Client) Check(ctx context.Context) (version string, err error) {
 		return "", errors.New("this does not look like a Home Assistant API")
 	}
 	return cfg.Version, nil
+}
+
+// NotifyServicePattern is what a notify service name may look like. Only
+// these services can be called to send a message.
+var NotifyServicePattern = regexp.MustCompile(`^[a-z0-9_]{1,100}$`)
+
+// NotifyServices lists the instance's notify services, e.g. "mobile_app_pixel".
+func (c *Client) NotifyServices(ctx context.Context) ([]string, error) {
+	var domains []struct {
+		Domain   string                     `json:"domain"`
+		Services map[string]json.RawMessage `json:"services"`
+	}
+	if err := c.do(ctx, c.http, "GET", c.BaseURL+"/api/services", nil, &domains); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, d := range domains {
+		if d.Domain != "notify" {
+			continue
+		}
+		for name := range d.Services {
+			if NotifyServicePattern.MatchString(name) {
+				out = append(out, name)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// Notify sends a message with notify.<service>.
+func (c *Client) Notify(ctx context.Context, service, title, message string) error {
+	if !NotifyServicePattern.MatchString(service) {
+		return fmt.Errorf("not a notify service: %q", service)
+	}
+	body := map[string]any{"title": title, "message": message}
+	return c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/notify/"+service, body, nil)
 }
 
 // Status gathers the full status of the instance.

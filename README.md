@@ -90,3 +90,7 @@ Not affiliated with Home Assistant or Nabu Casa.
 ## License
 
 MIT
+
+## AI Usage
+
+AI is used in order to create this project

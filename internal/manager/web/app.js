@@ -27,6 +27,9 @@ const P = {
   copy: "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z",
   open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
   backup: "M12,3A9,9 0 0,0 3,12H0L4,16L8,12H5A7,7 0 0,1 12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19C10.5,19 9.09,18.5 7.94,17.7L6.5,19.14C8.04,20.3 9.94,21 12,21A9,9 0 0,0 21,12A9,9 0 0,0 12,3M14,12A2,2 0 0,0 12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12Z",
+  key: "M7,14A2,2 0 0,1 5,12A2,2 0 0,1 7,10A2,2 0 0,1 9,12A2,2 0 0,1 7,14M12.65,10C11.83,7.67 9.61,6 7,6A6,6 0 0,0 1,12A6,6 0 0,0 7,18C9.61,18 11.83,16.33 12.65,14H17V18H21V14H23V10H12.65Z",
+  shield: "M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9L10,17Z",
+  download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   pencil: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
   info: "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z",
@@ -41,8 +44,9 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const $ = (sel, root = document) => root.querySelector(sel);
 const app = () => document.getElementById("app");
 
-async function api(method, path, body) {
+async function api(method, path, body, poll = false) {
   const opts = { method, headers: { "X-HassFleet": "1" }, credentials: "same-origin" };
+  if (poll) opts.headers["X-HassFleet-Poll"] = "1";
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
@@ -55,7 +59,8 @@ async function api(method, path, body) {
       S.me.logged_in = false;
       render();
     }
-    throw new Error((data && data.error) || `Request failed (${res.status})`);
+    const msg = (data && data.error) || `Request failed (${res.status})`;
+    throw new Error(msg.charAt(0).toUpperCase() + msg.slice(1));
   }
   return data;
 }
@@ -157,8 +162,8 @@ function haURL(i) {
 function openHA(i) { const u = haURL(i); if (u) window.open(u, "_blank", "noopener"); }
 
 async function loadMe() { S.me = await api("GET", "/api/state"); }
-async function loadInstances() {
-  S.instances = await api("GET", "/api/instances");
+async function loadInstances(poll = false) {
+  S.instances = await api("GET", "/api/instances", undefined, poll);
   if (S.selected && !S.instances.find((i) => i.id === S.selected)) S.selected = null;
   if (!S.selected && S.instances.length) S.selected = S.instances[0].id;
 }
@@ -170,35 +175,165 @@ function render() {
   if (!me) return;
   closeMenu();
   if (!me.has_admin) return renderSetup(1);
+  if (me.auth_state === "enroll") return renderEnroll(!me.setup_done);
+  if (me.auth_state === "mfa") return renderMFA();
   if (!me.logged_in) return renderLogin();
-  if (!me.setup_done) return renderSetup(Math.min((me.setup_step || 1) + 1, 3));
+  if (!me.setup_done) return renderSetup(Math.min((me.setup_step || 1) + 2, 4));
   renderShell();
 }
 
 // ---- login ----------------------------------------------------------------
 
-function renderLogin(error = "") {
-  app().innerHTML = `
-  <div class="onboard"><form class="card" id="login-form">
+function passkeysAvailable() {
+  return !!(window.PublicKeyCredential && window.isSecureContext && !/^[\d.]+$|:/.test(location.hostname));
+}
+
+function onboardCard(id, body, actions) {
+  return `<div class="onboard"><form class="card" id="${id}" autocomplete="on">
     <div class="brand"><img src="icon.svg" alt="">HassFleet</div>
-    <div class="card-content">
+    <div class="card-content">${body}</div>
+    <div class="card-actions">${actions}</div>
+  </form></div>`;
+}
+
+async function afterSignIn() {
+  await loadMe();
+  if (S.me.logged_in && S.me.setup_done) {
+    await loadInstances();
+    if (route() === "settings") await loadSettings();
+    if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events").catch(() => []);
+  }
+  render();
+}
+
+async function signOutPending() {
+  await api("POST", "/api/logout").catch(() => {});
+  await loadMe();
+  render();
+}
+
+function renderLogin(error = "") {
+  app().innerHTML = onboardCard("login-form", `
       <p class="muted" style="margin-top:0">Log in to manage your Home Assistant instances.</p>
       ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
       <div class="field"><label for="lu">Username</label><input id="lu" autocomplete="username" required></div>
-      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
-    </div>
-    <div class="card-actions"><span></span><div class="right"><button class="btn filled" type="submit">Log in</button></div></div>
-  </form></div>`;
+      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>`,
+    `${passkeysAvailable() ? `<button class="btn plain" type="button" id="pk-login">${ic("key", "xs")}Sign in with a passkey</button>` : "<span></span>"}
+     <div class="right"><button class="btn filled" type="submit">Log in</button></div>`);
   $("#lu").focus();
   $("#login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await api("POST", "/api/login", { username: $("#lu").value.trim(), password: $("#lp").value });
-      await loadMe();
-      if (S.me.setup_done) await loadInstances();
-      render();
+      await afterSignIn();
     } catch (err) { renderLogin(err.message); }
   });
+  const pk = $("#pk-login");
+  if (pk) pk.onclick = async () => {
+    try {
+      const begin = await api("POST", "/api/login/passkey/begin");
+      const cred = await navigator.credentials.get({ publicKey: requestOptions(begin.options.publicKey) });
+      await api("POST", `/api/login/passkey/finish?token=${encodeURIComponent(begin.token)}`, assertionJSON(cred));
+      await afterSignIn();
+    } catch (err) { if (err.name !== "NotAllowedError") renderLogin(err.message); }
+  };
+}
+
+function renderMFA(error = "", recovery = false) {
+  app().innerHTML = onboardCard("mfa-form", `
+      <h2 style="margin:0 0 8px;font-size:24px;font-weight:400">Two-factor sign-in</h2>
+      <p class="muted" style="margin-top:0">${recovery ? "Enter one of your recovery codes. Each code works once." : "Open your authenticator app and enter the 6-digit code for HassFleet."}</p>
+      ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
+      <div class="field"><label for="mc">${recovery ? "Recovery code" : "Code"}</label>
+        <input id="mc" ${recovery ? `autocomplete="off" placeholder="xxxx-xxxx"` : `inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"`} spellcheck="false" required></div>`,
+    `<button class="btn plain" type="button" id="mfa-switch">${recovery ? "Use the authenticator app" : "Use a recovery code"}</button>
+     <div class="right"><button class="btn plain" type="button" id="mfa-cancel">Cancel</button><button class="btn filled" type="submit">Verify</button></div>`);
+  $("#mc").focus();
+  $("#mfa-switch").onclick = () => renderMFA("", !recovery);
+  $("#mfa-cancel").onclick = signOutPending;
+  $("#mfa-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("POST", "/api/login/mfa", { code: $("#mc").value.trim() });
+      if (r.recovery_left !== undefined) toast(`Recovery code used. ${r.recovery_left} left${r.recovery_left < 3 ? "; make new ones in Settings" : ""}.`);
+      await afterSignIn();
+    } catch (err) {
+      await loadMe().catch(() => {});
+      if (S.me.auth_state !== "mfa") return renderLogin("Too many wrong codes. Log in again.");
+      renderMFA(err.message, recovery);
+    }
+  });
+}
+
+// Sets up the authenticator app: during first-run setup, or at the first
+// login after upgrading from a version without two-factor sign-in.
+async function renderEnroll(inSetup) {
+  let t;
+  try { t = await api("POST", "/api/2fa/begin", {}); }
+  catch (_) { await loadMe().catch(() => {}); return render(); }
+  const body = `
+    <p class="muted" style="margin-top:0">HassFleet can update every Home Assistant you manage, so a password alone is not enough. Use an authenticator app such as Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden or Aegis.</p>
+    <ol class="steps">
+      <li><div>Scan this QR code with the app.
+        <div class="qr"><img src="${esc(t.qr)}" alt="QR code for the authenticator app" width="180" height="180"></div>
+        <div class="muted" style="font-size:12px">Can't scan? Enter this key: <span class="mono" id="tsecret">${esc(t.secret.replace(/(.{4})/g, "$1 ").trim())}</span>
+          <button class="icon-btn sm" type="button" data-copy-secret aria-label="Copy key">${ic("copy", "s")}</button></div></div></li>
+      <li><div>Enter the 6-digit code the app shows.
+        <div class="field" style="margin-top:8px"><label for="ec">Code</label><input id="ec" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></div>
+        <p class="form-error" id="ec-err" hidden></p></div></li>
+    </ol>`;
+  const title = "Secure your account";
+  if (inSetup) {
+    app().innerHTML = setupFrame(2, title, `<form id="enroll-form">${body}</form>`,
+      `<span class="muted">Step 2 of 5</span><div class="right"><button class="btn filled" type="submit" form="enroll-form">Verify</button></div>`);
+  } else {
+    app().innerHTML = onboardCard("enroll-form", `<h2 style="margin:0 0 8px;font-size:24px;font-weight:400">${title}</h2>${body}`,
+      `<button class="btn plain" type="button" id="en-cancel">Log out</button><div class="right"><button class="btn filled" type="submit">Verify</button></div>`);
+    $("#en-cancel").onclick = signOutPending;
+  }
+  $("#ec").focus();
+  $("[data-copy-secret]").onclick = () => copyText(t.secret, $("#tsecret"));
+  $("#enroll-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api("POST", "/api/2fa/confirm", { code: $("#ec").value.trim() });
+      showRecoveryCodes(r.recovery_codes, inSetup);
+    } catch (err) {
+      const box = $("#ec-err");
+      box.textContent = err.message; box.hidden = false;
+    }
+  });
+}
+
+function recoveryBlock(codes) {
+  return `<div class="recovery mono" id="rcodes">${codes.map((c) => `<span>${esc(c)}</span>`).join("")}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button class="btn outlined" type="button" data-rc="copy">${ic("copy", "xs")}Copy</button>
+      <button class="btn outlined" type="button" data-rc="download">${ic("download", "xs")}Download</button>
+    </div>`;
+}
+
+function wireRecovery(root, codes) {
+  root.querySelector("[data-rc=copy]").onclick = () => copyText(codes.join("\n"), root.querySelector("#rcodes"));
+  root.querySelector("[data-rc=download]").onclick = () => {
+    const blob = new Blob([`HassFleet recovery codes (${location.host})\nEach code works once.\n\n${codes.join("\n")}\n`], { type: "text/plain" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "hassfleet-recovery-codes.txt"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+
+function showRecoveryCodes(codes, inSetup) {
+  const body = `
+    <p class="muted" style="margin-top:0">If you lose your phone, these codes let you sign in. Each works once. Store them somewhere safe, such as your password manager.</p>
+    ${recoveryBlock(codes)}
+    <label class="check" style="margin-top:16px"><input type="checkbox" id="rc-ok"> I have saved these codes</label>`;
+  const actions = `${inSetup ? `<span class="muted">Step 2 of 5</span>` : "<span></span>"}<div class="right"><button class="btn filled" type="button" id="rc-next" disabled>Continue</button></div>`;
+  app().innerHTML = inSetup ? setupFrame(2, "Save your recovery codes", body, actions)
+    : onboardCard("rc-form", `<h2 style="margin:0 0 8px;font-size:24px;font-weight:400">Save your recovery codes</h2>${body}`, actions);
+  wireRecovery(app(), codes);
+  $("#rc-ok").onchange = (e) => { $("#rc-next").disabled = !e.target.checked; };
+  $("#rc-next").onclick = () => afterSignIn();
 }
 
 // ---- guided setup -----------------------------------------------------------
@@ -208,7 +343,7 @@ function setupFrame(step, title, body, actions) {
   <div class="onboard"><div class="card">
     <div class="brand"><img src="icon.svg" alt="">HassFleet</div>
     <div class="card-content">
-      <div class="stepper" aria-label="Step ${step} of 4">${[1, 2, 3, 4].map((n) => `<span class="${n <= step ? "on" : ""}"></span>`).join("")}</div>
+      <div class="stepper" aria-label="Step ${step} of 5">${[1, 2, 3, 4, 5].map((n) => `<span class="${n <= step ? "on" : ""}"></span>`).join("")}</div>
       <h2 style="margin:0 0 8px;font-size:24px;font-weight:400">${title}</h2>
       ${body}
     </div>
@@ -222,27 +357,29 @@ function renderSetup(step, error = "") {
       `<p class="muted">HassFleet shows every Home Assistant you look after on one screen: updates, Repairs and backups, with an Update button. This takes about two minutes.</p>
        <p style="margin:16px 0 12px;font-weight:500">First, create the admin account for this dashboard.</p>
        ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
+       <div class="field"><label for="sc">Setup code</label><input id="sc" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" style="text-transform:uppercase">
+         <span class="hint">Shown in the HassFleet log: the app's <b>Log</b> tab in Home Assistant, or <span class="mono">docker logs hassfleet</span>. It proves you run this server.</span></div>
        <div class="field"><label for="su">Username</label><input id="su" autocomplete="username"></div>
        <div class="field"><label for="sp">Password</label><input id="sp" type="password" autocomplete="new-password"><span class="hint">At least 10 characters.</span></div>
        <div class="field"><label for="sp2">Repeat password</label><input id="sp2" type="password" autocomplete="new-password"></div>`,
-      `<span class="muted">Step 1 of 4</span><div class="right"><button class="btn filled" id="s-next">Create account</button></div>`);
-    $("#su").focus();
+      `<span class="muted">Step 1 of 5</span><div class="right"><button class="btn filled" id="s-next">Create account</button></div>`);
+    $("#sc").focus();
     $("#s-next").onclick = async () => {
-      const u = $("#su").value.trim(), p = $("#sp").value, p2 = $("#sp2").value;
+      const c = $("#sc").value.trim(), u = $("#su").value.trim(), p = $("#sp").value, p2 = $("#sp2").value;
       if (p !== p2) return renderSetup(1, "The passwords do not match.");
       try {
-        await api("POST", "/api/setup/admin", { username: u, password: p });
+        await api("POST", "/api/setup/admin", { setup_code: c, username: u, password: p });
         await loadMe();
-        renderSetup(2);
+        render();
       } catch (err) { renderSetup(1, err.message); }
     };
     return;
   }
 
-  if (step === 2) {
+  if (step === 3) {
     const port = S.me.control_port || "7443";
     const suggested = S.me.public_address || `${location.hostname}:${port}`;
-    app().innerHTML = setupFrame(2, "Where can connectors reach HassFleet?",
+    app().innerHTML = setupFrame(3, "Where can connectors reach HassFleet?",
       `<p class="muted">Each Home Assistant runs a small connector that connects <b>out</b> to HassFleet, so your instances need no port forwarding. Only HassFleet needs one reachable port: <b>TCP ${esc(port)}</b>.</p>
        <ul class="muted" style="padding-left:20px">
          <li>All instances on this network: use this machine's IP or name.</li>
@@ -252,36 +389,36 @@ function renderSetup(step, error = "") {
        <div class="field"><label for="sa">Domain or IP address for connectors</label><input id="sa" value="${esc(suggested)}" placeholder="hassfleet.example.com or 192.168.1.20" spellcheck="false"><span class="hint">Port ${esc(port)} is added when you leave it out. You can also change this on the next step or in Settings.</span></div>
        <p class="form-warn" id="sa-warn" ${isLoopback(suggested) ? "" : "hidden"}>"localhost" only works for a connector on this same machine. Use this machine's IP address or a domain name.</p>
        <p class="muted" style="font-size:12px">Certificate fingerprint (connectors check this): <span class="mono">${esc(S.me.fingerprint || "")}</span></p>`,
-      `<span class="muted">Step 2 of 4</span><div class="right"><button class="btn filled" id="s-next">Next</button></div>`);
+      `<span class="muted">Step 3 of 5</span><div class="right"><button class="btn filled" id="s-next">Next</button></div>`);
     $("#sa").oninput = () => { $("#sa-warn").hidden = !isLoopback($("#sa").value); };
     $("#sa").select();
     $("#s-next").onclick = async () => {
       try {
         await api("POST", "/api/setup/address", { public_address: $("#sa").value });
         await loadMe();
-        renderSetup(3);
-      } catch (err) { renderSetup(2, err.message); }
+        renderSetup(4);
+      } catch (err) { renderSetup(3, err.message); }
     };
     return;
   }
 
-  if (step === 3) {
-    app().innerHTML = setupFrame(3, "Add your first instance", `<div id="wiz"></div>`,
-      `<span class="muted">Step 3 of 4</span><div class="right" id="wiz-actions"></div>`);
+  if (step === 4) {
+    app().innerHTML = setupFrame(4, "Add your first instance", `<div id="wiz"></div>`,
+      `<span class="muted">Step 4 of 5</span><div class="right" id="wiz-actions"></div>`);
     startWizard({
       mount: $("#wiz"), actions: $("#wiz-actions"), inSetup: true,
-      onDone: () => renderSetup(4),
-      onSkip: () => renderSetup(4, "", true),
+      onDone: () => renderSetup(5),
+      onSkip: () => renderSetup(5, "", true),
     });
     return;
   }
 
-  // step 4
+  // step 5
   const skipped = arguments[2] === true;
-  app().innerHTML = setupFrame(4, "You're all set",
+  app().innerHTML = setupFrame(5, "You're all set",
     `<p class="muted">${skipped ? "You can add instances any time with <b>Add instance</b> on the Fleet page." : "HassFleet checks your instances every two minutes. Updates and Repairs show up on the Fleet page."}</p>
      <p class="muted">Tip: open HassFleet through your reverse proxy (for example Zoraxy) with HTTPS when you use it outside your home.</p>`,
-    `<span class="muted">Step 4 of 4</span><div class="right"><button class="btn filled" id="s-next">Open dashboard</button></div>`);
+    `<span class="muted">Step 5 of 5</span><div class="right"><button class="btn filled" id="s-next">Open dashboard</button></div>`);
   $("#s-next").onclick = async () => {
     await api("POST", "/api/setup/finish");
     await loadMe();
@@ -860,7 +997,7 @@ function instanceActivityCard(i) {
   const list = S.events.filter((e) => e.instance === i.name).slice(0, 15);
   return `<section class="card"><h2>Activity</h2>${list.length ? list.map((e) => `
     <div class="li short"><span class="avatar-ic ${e.level === "info" ? "blue" : "red"}">${ic(e.level === "info" ? "history" : "alert")}</span>
-      <div class="txt"><div>${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}</div></div></div>`).join("") : `<div class="empty">Nothing yet.</div>`}</section>`;
+      <div class="txt"><div>${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}${e.user ? ` · ${esc(e.user)}` : ""}</div></div></div>`).join("") : `<div class="empty">Nothing yet.</div>`}</section>`;
 }
 
 function detailCards(i) {
@@ -885,7 +1022,7 @@ function activityPage() {
   if (!S.events.length) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Nothing has happened yet.</div></div></div>`;
   return `<div class="content narrow"><div class="card">${S.events.slice(0, 200).map((e) => `
     <div class="li short"><span class="avatar-ic ${e.level === "info" ? "blue" : "red"}">${ic(e.level === "info" ? "history" : "alert")}</span>
-      <div class="txt"><div>${e.instance ? `<b>${esc(e.instance)}</b> · ` : ""}${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}</div></div></div>`).join("")}</div></div>`;
+      <div class="txt"><div>${e.instance ? `<b>${esc(e.instance)}</b> · ` : ""}${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}${e.user ? ` · ${esc(e.user)}` : ""}${e.ip ? ` · ${esc(e.ip)}` : ""}</div></div></div>`).join("")}</div></div>`;
 }
 
 function settingsPage() {
@@ -904,20 +1041,154 @@ function settingsPage() {
       <div class="field"><label for="bd">Warn when the last backup is older than (days)</label><input id="bd" type="number" min="1" max="90" value="${esc(s.backup_days)}"></div>
       <p class="muted" style="font-size:12px">Certificate fingerprint: <span class="mono">${esc(s.fingerprint)}</span></p>
     </div><div class="card-actions"><span class="muted">HassFleet ${esc(s.version)}</span><div class="right"><button class="btn filled" type="submit">Save</button></div></div></form>
+    ${securityCard()}
     <form class="card" id="pw-form"><h2>Password</h2><div class="card-content">
       <input type="text" autocomplete="username" value="${esc(s.username)}" hidden>
       <div class="field"><label for="pc">Current password</label><input id="pc" type="password" autocomplete="current-password"></div>
+      <div class="field"><label for="pk">Code from your authenticator app</label><input id="pk" inputmode="numeric" autocomplete="one-time-code" maxlength="9"><span class="hint">Or a recovery code.</span></div>
       <div class="field"><label for="pn">New password</label><input id="pn" type="password" autocomplete="new-password"><span class="hint">At least 10 characters. Other sessions are logged out.</span></div>
     </div><div class="card-actions"><span></span><div class="right"><button class="btn filled" type="submit">Change password</button></div></div></form>
   </div>`;
 }
 
+async function loadSettings() {
+  S.settings = await api("GET", "/api/settings").catch(() => null);
+  S.security = await api("GET", "/api/security").catch(() => null);
+}
+
+function securityCard() {
+  const sec = S.security;
+  if (!sec) return "";
+  const pk = sec.passkeys || [];
+  return `<section class="card"><h2>Security</h2>
+    <div class="li short"><span class="avatar-ic blue">${ic("shield")}</span><div class="txt"><div class="t1">Two-factor sign-in is on</div>
+      <div class="t2">${sec.recovery_left} of 10 recovery codes left${sec.recovery_left < 3 ? ` · <span class="err-text">make new ones</span>` : ""}</div></div></div>
+    <div class="li short"><span class="avatar-ic">${ic("key")}</span><div class="txt"><div class="t1">Passkeys</div>
+      <div class="t2">${passkeysAvailable() ? "Sign in with your fingerprint, face or device PIN. A passkey replaces password and code." : "Passkeys need HTTPS. Open HassFleet through its HTTPS address (for example via your reverse proxy) to add one."}</div></div></div>
+    ${pk.map((p) => `<div class="li short sub"><div class="txt"><div>${esc(p.name)}</div><div class="t2">${esc(p.rp_id)} · added ${esc(new Date(p.created).toLocaleDateString())}${p.last_used ? ` · last used ${esc(ago(p.last_used))}` : " · never used"}</div></div>
+      <button class="btn danger" data-sec="pk-del" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></div>`).join("")}
+    <div class="card-actions"><span class="muted">${sec.sessions} active session${sec.sessions === 1 ? "" : "s"}</span><div class="right">
+      ${sec.sessions > 1 ? `<button class="btn plain" data-sec="others">Log out other sessions</button>` : ""}
+      <button class="btn plain" data-sec="recovery">New recovery codes</button>
+      <button class="btn plain" data-sec="totp">Replace authenticator</button>
+      ${passkeysAvailable() ? `<button class="btn filled" data-sec="pk-add">${ic("plus", "xs")}Add passkey</button>` : ""}
+    </div></div></section>`;
+}
+
+// stepUpDialog asks for the password and a code again before a sensitive
+// change. Resolves to {password, code, name} or null.
+function stepUpDialog(title, text, okLabel, extra = "") {
+  return new Promise((resolve) => {
+    const d = openDialog(title, `<p class="muted" style="margin-top:0">${text}</p>
+      <form id="su-form">${extra}
+        <div class="field"><label for="sup">Password</label><input id="sup" type="password" autocomplete="current-password"></div>
+        <div class="field"><label for="suc">Code from your authenticator app</label><input id="suc" inputmode="numeric" autocomplete="one-time-code" maxlength="9"><span class="hint">Or a recovery code.</span></div>
+        <button type="submit" hidden></button>
+      </form>`,
+      `<button class="btn plain" data-x="cancel">Cancel</button><button class="btn filled" data-x="ok">${okLabel}</button>`);
+    (extra ? $("#suname") : $("#sup")).focus();
+    const done = (v) => { closeDialog(); resolve(v); };
+    const ok = () => done({ password: $("#sup").value, code: $("#suc").value.trim(), name: $("#suname") ? $("#suname").value.trim() : "" });
+    d.actions.querySelector("[data-x=cancel]").onclick = () => done(null);
+    d.actions.querySelector("[data-x=ok]").onclick = ok;
+    $("#su-form").onsubmit = (e) => { e.preventDefault(); ok(); };
+    d.el.querySelector("[data-close]").onclick = () => done(null);
+  });
+}
+
+function showCodesDialog(title, text, codes) {
+  const d = openDialog(title, `<p class="muted" style="margin-top:0">${text}</p>${recoveryBlock(codes)}`,
+    `<span></span><button class="btn filled" data-x="done">Done</button>`);
+  wireRecovery(d.el, codes);
+  d.actions.querySelector("[data-x=done]").onclick = closeDialog;
+}
+
+async function securityAction(kind, el) {
+  try {
+    if (kind === "others") {
+      await api("POST", "/api/security/logout-others");
+      toast("Other sessions logged out");
+    } else if (kind === "recovery") {
+      const v = await stepUpDialog("New recovery codes", "Your old recovery codes stop working.", "Make new codes");
+      if (!v) return;
+      const r = await api("POST", "/api/security/recovery", v);
+      showCodesDialog("Your new recovery codes", "Each code works once. Store them somewhere safe.", r.recovery_codes);
+    } else if (kind === "totp") {
+      const v = await stepUpDialog("Replace authenticator", "You will scan a new QR code. The current app stops working once the new one is confirmed.", "Continue");
+      if (!v) return;
+      const t = await api("POST", "/api/2fa/begin", v);
+      const d = openDialog("Scan the new QR code", `<div class="qr"><img src="${esc(t.qr)}" alt="QR code" width="180" height="180"></div>
+        <p class="muted" style="font-size:12px">Key: <span class="mono">${esc(t.secret.replace(/(.{4})/g, "$1 ").trim())}</span></p>
+        <div class="field"><label for="rtc">Code from the new app</label><input id="rtc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>`,
+        `<button class="btn plain" data-x="cancel">Cancel</button><button class="btn filled" data-x="ok">Verify</button>`);
+      $("#rtc").focus();
+      d.actions.querySelector("[data-x=cancel]").onclick = closeDialog;
+      await new Promise((resolve) => {
+        d.actions.querySelector("[data-x=ok]").onclick = async () => {
+          try {
+            const r = await api("POST", "/api/2fa/confirm", { code: $("#rtc").value.trim() });
+            closeDialog();
+            showCodesDialog("Your new recovery codes", "The authenticator is replaced and other sessions are logged out. Your recovery codes are new too.", r.recovery_codes);
+            resolve();
+          } catch (err) { toast(err.message); }
+        };
+      });
+    } else if (kind === "pk-add") {
+      const v = await stepUpDialog("Add a passkey", "Confirm it's you, then follow your browser or phone.", "Continue",
+        `<div class="field"><label for="suname">Name</label><input id="suname" placeholder="e.g. iPhone, YubiKey, Windows Hello" maxlength="60"></div>`);
+      if (!v) return;
+      const opts = await api("POST", "/api/passkeys/begin", { password: v.password, code: v.code });
+      const cred = await navigator.credentials.create({ publicKey: creationOptions(opts.publicKey) });
+      await api("POST", `/api/passkeys/finish?name=${encodeURIComponent(v.name || "Passkey")}`, attestationJSON(cred));
+      toast("Passkey added");
+    } else if (kind === "pk-del") {
+      const v = await stepUpDialog(`Remove ${esc(el.dataset.name)}?`, "You can no longer sign in with this passkey.", "Remove");
+      if (!v) return;
+      await api("DELETE", `/api/passkeys/${encodeURIComponent(el.dataset.id)}`, v);
+      toast("Passkey removed");
+    }
+  } catch (err) {
+    toast(err.name === "NotAllowedError" ? "Cancelled" : err.message);
+  }
+  await loadSettings();
+  renderPage();
+}
+
+// ---- WebAuthn: convert between JSON (base64url) and browser buffers -------------
+
+function b64uToBuf(s) {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0)).buffer;
+}
+function bufToB64u(buf) {
+  return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function creationOptions(o) {
+  return { ...o, challenge: b64uToBuf(o.challenge), user: { ...o.user, id: b64uToBuf(o.user.id) },
+    excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: b64uToBuf(c.id) })) };
+}
+function requestOptions(o) {
+  return { ...o, challenge: b64uToBuf(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: b64uToBuf(c.id) })) };
+}
+function attestationJSON(c) {
+  return { id: c.id, rawId: bufToB64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment || undefined,
+    clientExtensionResults: c.getClientExtensionResults(),
+    response: { clientDataJSON: bufToB64u(c.response.clientDataJSON), attestationObject: bufToB64u(c.response.attestationObject),
+      transports: c.response.getTransports ? c.response.getTransports() : [] } };
+}
+function assertionJSON(c) {
+  return { id: c.id, rawId: bufToB64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment || undefined,
+    clientExtensionResults: c.getClientExtensionResults(),
+    response: { clientDataJSON: bufToB64u(c.response.clientDataJSON), authenticatorData: bufToB64u(c.response.authenticatorData),
+      signature: bufToB64u(c.response.signature), userHandle: c.response.userHandle ? bufToB64u(c.response.userHandle) : null } };
+}
+
 // ---- events ------------------------------------------------------------------------------
 
-async function refreshAll() {
+async function refreshAll(poll = false) {
   try {
-    await loadInstances();
-    if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events");
+    await loadInstances(poll);
+    if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events", undefined, poll);
   } catch (_) { /* shown on next render */ }
   if (!S.me || !S.me.logged_in || !S.me.setup_done || $("#dialog")) return;
   if ($(".shell")) {
@@ -927,6 +1198,11 @@ async function refreshAll() {
     renderShell();
   }
 }
+
+document.addEventListener("click", (e) => {
+  const sec = e.target.closest("[data-sec]");
+  if (sec) { e.preventDefault(); securityAction(sec.dataset.sec, sec); }
+});
 
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-a]");
@@ -1041,9 +1317,9 @@ document.addEventListener("submit", async (e) => {
   if (e.target.id === "pw-form") {
     e.preventDefault();
     try {
-      await api("POST", "/api/password", { current: $("#pc").value, new: $("#pn").value });
+      await api("POST", "/api/password", { current: $("#pc").value, code: $("#pk").value.trim(), new: $("#pn").value });
       toast("Password changed");
-      $("#pc").value = ""; $("#pn").value = "";
+      $("#pc").value = ""; $("#pk").value = ""; $("#pn").value = "";
     } catch (err) { toast(err.message); }
   }
 });
@@ -1054,7 +1330,7 @@ document.addEventListener("keydown", (e) => {
 
 window.addEventListener("hashchange", async () => {
   S.navOpen = false;
-  if (route() === "settings") S.settings = await api("GET", "/api/settings").catch(() => null);
+  if (route() === "settings") await loadSettings();
   if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events").catch(() => []);
   if (S.me && S.me.logged_in && S.me.setup_done) renderShell();
 });
@@ -1067,7 +1343,7 @@ document.addEventListener("change", (e) => {
 setInterval(() => {
   if (document.hidden || !S.me || !S.me.logged_in || !S.me.setup_done) return;
   if ($("#dialog") || $(".popmenu") || document.activeElement?.closest("form")) return;
-  refreshAll();
+  refreshAll(true);
 }, 15000);
 
 (async function boot() {
@@ -1075,7 +1351,7 @@ setInterval(() => {
     await loadMe();
     if (S.me.logged_in && S.me.setup_done) {
       await loadInstances();
-      if (route() === "settings") S.settings = await api("GET", "/api/settings");
+      if (route() === "settings") await loadSettings();
       if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events");
     }
     render();

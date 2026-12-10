@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"golang.org/x/crypto/bcrypt"
 	"log"
 	"net"
 	"os"
@@ -49,6 +50,8 @@ type Event struct {
 	Level    string    `json:"level"` // info, warning, error
 	Instance string    `json:"instance,omitempty"`
 	Text     string    `json:"text"`
+	User     string    `json:"user,omitempty"` // who did it, for actions people take
+	IP       string    `json:"ip,omitempty"`
 }
 
 // Manager ties everything together.
@@ -62,7 +65,9 @@ type Manager struct {
 	live   map[string]*live
 	events []Event
 
-	sessions *sessions
+	sessions  *sessions
+	setupCode string // printed in the log until the first account exists
+	dummyHash []byte // compared against for unknown usernames
 }
 
 // New opens the data directory and prepares the manager.
@@ -82,6 +87,13 @@ func New(cfg Config) (*Manager, error) {
 	if raw, err := os.ReadFile(filepath.Join(cfg.DataDir, "events.json")); err == nil {
 		_ = json.Unmarshal(raw, &m.events)
 	}
+	m.dummyHash, _ = bcrypt.GenerateFromPassword([]byte(randomToken(16)), bcryptCost)
+	noUsers := false
+	st.View(func(d *Data) { noUsers = len(d.Users) == 0 })
+	if noUsers {
+		m.setupCode = randomCode(3)
+		log.Printf("First-run setup code: %s (enter it on the welcome screen; a new code is made at every start until setup is done)", m.setupCode)
+	}
 	return m, nil
 }
 
@@ -96,8 +108,17 @@ func (m *Manager) Run() error {
 }
 
 func (m *Manager) event(level, instance, text string) {
+	m.addEvent(Event{Level: level, Instance: instance, Text: text})
+}
+
+func (m *Manager) addEvent(e Event) {
+	e.At = time.Now().UTC()
+	level, instance, text := e.Level, e.Instance, e.Text
+	if e.User != "" {
+		text += " (by " + e.User + ")"
+	}
 	m.mu.Lock()
-	m.events = append(m.events, Event{At: time.Now().UTC(), Level: level, Instance: instance, Text: text})
+	m.events = append(m.events, e)
 	if len(m.events) > 500 {
 		m.events = m.events[len(m.events)-500:]
 	}
@@ -338,7 +359,7 @@ func (m *Manager) refresh(id string) {
 }
 
 // install starts updates on an instance and refreshes a few times after.
-func (m *Manager) install(id string, entityIDs []string, backup bool) error {
+func (m *Manager) install(id string, entityIDs []string, backup bool, by ...string) error {
 	var in Instance
 	var found bool
 	m.store.View(func(d *Data) {
@@ -376,7 +397,11 @@ func (m *Manager) install(id string, entityIDs []string, backup bool) error {
 	if backup {
 		note = ", backup first"
 	}
-	m.event("info", in.Name, "Started "+itoa(len(entityIDs))+" "+what+note)
+	e := Event{Level: "info", Instance: in.Name, Text: "Started " + itoa(len(entityIDs)) + " " + what + note}
+	if len(by) == 2 {
+		e.User, e.IP = by[0], by[1]
+	}
+	m.addEvent(e)
 	go func() {
 		for _, d := range []time.Duration{20, 40, 60, 120, 180, 300, 600} {
 			time.Sleep(d * time.Second)

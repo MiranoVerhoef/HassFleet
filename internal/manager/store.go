@@ -42,8 +42,9 @@ type Instance struct {
 type Data struct {
 	SetupDone     bool        `json:"setup_done"`
 	SetupStep     int         `json:"setup_step"`
-	AdminUser     string      `json:"admin_user,omitempty"`
-	AdminHash     string      `json:"admin_hash,omitempty"`
+	AdminUser     string      `json:"admin_user,omitempty"` // before 0.2.0
+	AdminHash     string      `json:"admin_hash,omitempty"` // before 0.2.0
+	Users         []*User     `json:"users,omitempty"`
 	PublicAddress string      `json:"public_address,omitempty"`
 	PollSeconds   int         `json:"poll_seconds"`
 	BackupDays    int         `json:"backup_days"`
@@ -72,6 +73,12 @@ func openStore(dir string) (*Store, error) {
 	}
 	if s.d.BackupDays == 0 {
 		s.d.BackupDays = 7
+	}
+	// 0.2.0 moved the single admin into the user list; it sets up
+	// two-factor sign-in at its next login.
+	if s.d.AdminHash != "" && len(s.d.Users) == 0 {
+		s.d.Users = []*User{newUser(s.d.AdminUser, s.d.AdminHash, "admin")}
+		s.d.AdminUser, s.d.AdminHash = "", ""
 	}
 	key, err := loadOrCreateFile(filepath.Join(dir, "secret.key"), func() ([]byte, error) {
 		k := make([]byte, 32)

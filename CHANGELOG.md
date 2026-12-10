@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Two-factor sign-in is required: set up an authenticator app during first-run setup, or at the first login after upgrading. Comes with 10 single-use recovery codes.
+- Passkeys: sign in with fingerprint, face, device PIN or a security key, added under Settings › Security. Needs HTTPS.
+- First-run setup asks for the setup code printed in the HassFleet log, so nobody else can claim a new install.
+- Settings › Security: new recovery codes, replace the authenticator, manage passkeys, log out other sessions. These, and changing the password, ask for the password and a code again.
+- Sessions end after 30 minutes idle or 12 hours, and use a `__Host-` cookie over HTTPS. Failed sign-ins are rate limited.
+- Activity records who did what and from which address, including sign-ins, failed attempts and logouts.
+- Stricter security headers (Content-Security-Policy, HSTS over HTTPS and more).
+
 ## 0.1.2
 
 - Instance page: double-click an instance (or choose Details in its menu) for version, updates, Repairs, system details, connection details and recent activity.

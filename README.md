@@ -36,7 +36,25 @@ store (Settings › Apps › App store › ⋮ › Repositories, add
 `https://github.com/MiranoVerhoef/HassFleet`) and install **HassFleet**.
 
 Open the dashboard and follow the guided setup: create the admin account, set
-the address connectors use, and add your first instance.
+up two-factor sign-in, set the address connectors use, and add your first
+instance.
+
+Creating the account needs the **setup code** that HassFleet prints in its log
+at start (the app's **Log** tab, or `docker logs hassfleet`), so nobody else on
+the network can claim a fresh install first.
+
+## Security
+
+- Two-factor sign-in with an authenticator app is required for every account.
+  You get 10 single-use recovery codes; keep them in your password manager.
+- Passkeys (fingerprint, face, device PIN or a security key) can replace
+  password and code. Browsers only allow passkeys over HTTPS, so add them when
+  you open HassFleet through its HTTPS address, for example via a reverse proxy.
+- Sessions end after 30 minutes without activity and after 12 hours at most.
+  Repeated failed sign-ins are slowed down per address and per account.
+- Changing the password, recovery codes, authenticator or passkeys asks for the
+  password and a code again.
+- Activity shows who did what, and from which address.
 
 ## Add an instance
 

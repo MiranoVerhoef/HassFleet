@@ -2,14 +2,15 @@ package manager
 
 import (
 	"context"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -20,62 +21,6 @@ import (
 
 //go:embed web
 var webFS embed.FS
-
-const cookieName = "hassfleet_session"
-
-// ---- sessions -----------------------------------------------------------
-
-type sessions struct {
-	mu       sync.Mutex
-	byToken  map[string]time.Time
-	failures map[string][]time.Time
-}
-
-func newSessions() *sessions {
-	return &sessions{byToken: map[string]time.Time{}, failures: map[string][]time.Time{}}
-}
-
-func (s *sessions) create() string {
-	t := randomToken(32)
-	s.mu.Lock()
-	s.byToken[t] = time.Now().Add(30 * 24 * time.Hour)
-	s.mu.Unlock()
-	return t
-}
-
-func (s *sessions) valid(t string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	exp, ok := s.byToken[t]
-	if ok && time.Now().After(exp) {
-		delete(s.byToken, t)
-		return false
-	}
-	return ok
-}
-
-func (s *sessions) drop(t string) { s.mu.Lock(); delete(s.byToken, t); s.mu.Unlock() }
-func (s *sessions) dropAll()      { s.mu.Lock(); s.byToken = map[string]time.Time{}; s.mu.Unlock() }
-
-// locked reports whether ip had 5 or more failed logins in the last 5 minutes.
-func (s *sessions) locked(ip string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var keep []time.Time
-	for _, t := range s.failures[ip] {
-		if time.Since(t) < 5*time.Minute {
-			keep = append(keep, t)
-		}
-	}
-	s.failures[ip] = keep
-	return len(keep) >= 5
-}
-
-func (s *sessions) fail(ip string) {
-	s.mu.Lock()
-	s.failures[ip] = append(s.failures[ip], time.Now())
-	s.mu.Unlock()
-}
 
 // ---- helpers ------------------------------------------------------------
 
@@ -106,40 +51,11 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func (m *Manager) loggedIn(r *http.Request) bool {
-	c, err := r.Cookie(cookieName)
-	return err == nil && m.sessions.valid(c.Value)
-}
-
-func (m *Manager) setSession(w http.ResponseWriter, r *http.Request) {
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: m.sessions.create(), Path: "/",
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
-		MaxAge: 30 * 24 * 3600,
-	})
-}
-
-// guard requires a login, and for changes a custom header so another site
-// cannot submit forms on the user's behalf.
-func (m *Manager) guard(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Header.Get("X-HassFleet") != "1" {
-			writeErr(w, http.StatusForbidden, "missing request header")
-			return
-		}
-		if !m.loggedIn(r) {
-			writeErr(w, http.StatusUnauthorized, "please log in")
-			return
-		}
-		h(w, r)
-	}
-}
-
 // ---- HTTP server --------------------------------------------------------
 
 func (m *Manager) serveHTTP() error {
-	srv := &http.Server{Addr: m.cfg.HTTPAddr, Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: m.cfg.HTTPAddr, Handler: m.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 1 << 16}
 	return srv.ListenAndServe()
 }
 
@@ -149,9 +65,6 @@ func (m *Manager) Handler() http.Handler {
 	static, _ := fs.Sub(webFS, "web")
 	files := http.FileServer(http.FS(static))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'")
-		w.Header().Set("Referrer-Policy", "same-origin")
 		if r.URL.Path != "/" && !strings.Contains(r.URL.Path, ".") {
 			r.URL.Path = "/"
 		}
@@ -161,7 +74,19 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET /api/state", m.apiState)
 	mux.HandleFunc("POST /api/setup/admin", m.apiSetupAdmin)
 	mux.HandleFunc("POST /api/login", m.apiLogin)
+	mux.HandleFunc("POST /api/login/mfa", m.apiLoginMFA)
+	mux.HandleFunc("POST /api/login/passkey/begin", m.apiPasskeyLoginBegin)
+	mux.HandleFunc("POST /api/login/passkey/finish", m.apiPasskeyLoginFinish)
 	mux.HandleFunc("POST /api/logout", m.apiLogout)
+	mux.HandleFunc("POST /api/2fa/begin", m.apiTOTPBegin)
+	mux.HandleFunc("POST /api/2fa/confirm", m.apiTOTPConfirm)
+
+	mux.HandleFunc("GET /api/security", m.guard(m.apiSecurity))
+	mux.HandleFunc("POST /api/security/recovery", m.guard(m.apiRecoveryCodes))
+	mux.HandleFunc("POST /api/security/logout-others", m.guard(m.apiLogoutOthers))
+	mux.HandleFunc("POST /api/passkeys/begin", m.guard(m.apiPasskeyRegisterBegin))
+	mux.HandleFunc("POST /api/passkeys/finish", m.guard(m.apiPasskeyRegisterFinish))
+	mux.HandleFunc("DELETE /api/passkeys/{id}", m.guard(m.apiPasskeyDelete))
 
 	mux.HandleFunc("POST /api/setup/address", m.guard(m.apiSetupAddress))
 	mux.HandleFunc("POST /api/setup/finish", m.guard(m.apiSetupFinish))
@@ -179,7 +104,25 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /api/instances/{id}/refresh", m.guard(m.apiRefresh))
 	mux.HandleFunc("POST /api/instances/{id}/install", m.guard(m.apiInstall))
 
-	return mux
+	return securityHeaders(mux)
+}
+
+// securityHeaders adds browser protections to every response.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		if secureRequest(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ---- setup & login ------------------------------------------------------
@@ -189,10 +132,19 @@ func (m *Manager) apiState(w http.ResponseWriter, r *http.Request) {
 	m.store.View(func(d *Data) {
 		out["setup_done"] = d.SetupDone
 		out["setup_step"] = d.SetupStep
-		out["has_admin"] = d.AdminHash != ""
+		out["has_admin"] = len(d.Users) > 0
 	})
-	in := m.loggedIn(r)
+	ss, _ := m.sessionFor(r)
+	in := ss != nil && ss.state == stateFull
 	out["logged_in"] = in
+	if ss != nil {
+		out["auth_state"] = ss.state
+		m.store.View(func(d *Data) {
+			if u := d.userByID(ss.userID); u != nil {
+				out["user"] = map[string]string{"username": u.Username, "role": u.Role}
+			}
+		})
+	}
 	if in {
 		m.store.View(func(d *Data) { out["public_address"] = d.PublicAddress })
 		out["fingerprint"] = m.fingerprint
@@ -207,70 +159,56 @@ func (m *Manager) apiSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "missing request header")
 		return
 	}
-	var req struct{ Username, Password string }
+	var req struct {
+		SetupCode string `json:"setup_code"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	req.Username = strings.TrimSpace(req.Username)
-	if req.Username == "" || len(req.Password) < 10 {
-		writeErr(w, http.StatusBadRequest, "choose a username and a password of at least 10 characters")
+	ip := clientIP(r)
+	if m.tooManyAttempts(ip, "") {
+		writeErr(w, http.StatusTooManyRequests, "too many attempts; wait a few minutes")
 		return
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if m.setupCode == "" || subtle.ConstantTimeCompare([]byte(normCode(req.SetupCode)), []byte(normCode(m.setupCode))) != 1 {
+		m.sessions.fail(lockKeysIP(ip))
+		writeErr(w, http.StatusUnauthorized, "the setup code is not right; find it in the HassFleet log")
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	if req.Username == "" || len(req.Username) > 40 {
+		writeErr(w, http.StatusBadRequest, "choose a username of 1 to 40 characters")
+		return
+	}
+	if err := validPassword(req.Password); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcryptCost)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	var u *User
 	err = m.store.Update(func(d *Data) error {
-		if d.AdminHash != "" {
-			return errors.New("an admin account already exists; log in instead")
+		if len(d.Users) > 0 {
+			return errors.New("an account already exists; log in instead")
 		}
-		d.AdminUser, d.AdminHash, d.SetupStep = req.Username, string(hash), 1
+		u = newUser(req.Username, string(hash), "admin")
+		d.Users, d.SetupStep = []*User{u}, 1
 		return nil
 	})
 	if err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
-	m.setSession(w, r)
-	m.event("info", "", "Admin account created")
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (m *Manager) apiLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-HassFleet") != "1" {
-		writeErr(w, http.StatusForbidden, "missing request header")
-		return
-	}
-	ip := clientIP(r)
-	if m.sessions.locked(ip) {
-		writeErr(w, http.StatusTooManyRequests, "too many attempts; wait a few minutes")
-		return
-	}
-	var req struct{ Username, Password string }
-	if err := readJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	var user, hash string
-	m.store.View(func(d *Data) { user, hash = d.AdminUser, d.AdminHash })
-	if hash == "" || req.Username != user || bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
-		m.sessions.fail(ip)
-		time.Sleep(700 * time.Millisecond)
-		writeErr(w, http.StatusUnauthorized, "wrong username or password")
-		return
-	}
-	m.setSession(w, r)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (m *Manager) apiLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(cookieName); err == nil {
-		m.sessions.drop(c.Value)
-	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	m.setupCode = ""
+	setSessionCookie(w, r, m.sessions.create(u.ID, stateEnroll, ip))
+	m.addEvent(Event{Level: "info", Text: "Admin account created", User: u.Username, IP: ip})
+	writeJSON(w, http.StatusOK, map[string]string{"next": "enroll"})
 }
 
 // validAddress cleans up the address connectors dial. A missing port gets
@@ -324,7 +262,7 @@ func (m *Manager) apiSetupAddress(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manager) apiSetupFinish(w http.ResponseWriter, r *http.Request) {
 	_ = m.store.Update(func(d *Data) error { d.SetupDone, d.SetupStep = true, 3; return nil })
-	m.event("info", "", "Setup finished")
+	m.audit(r, "info", "", "Setup finished")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -334,8 +272,8 @@ func (m *Manager) apiGetSettings(w http.ResponseWriter, r *http.Request) {
 		out["public_address"] = d.PublicAddress
 		out["poll_seconds"] = d.PollSeconds
 		out["backup_days"] = d.BackupDays
-		out["username"] = d.AdminUser
 	})
+	out["username"] = currentUser(r).Name
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -366,30 +304,7 @@ func (m *Manager) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 		d.PublicAddress, d.PollSeconds, d.BackupDays = addr, req.PollSeconds, req.BackupDays
 		return nil
 	})
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (m *Manager) apiPassword(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Current, New string }
-	if err := readJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if len(req.New) < 10 {
-		writeErr(w, http.StatusBadRequest, "the new password needs at least 10 characters")
-		return
-	}
-	var hash string
-	m.store.View(func(d *Data) { hash = d.AdminHash })
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Current)) != nil {
-		writeErr(w, http.StatusUnauthorized, "current password is wrong")
-		return
-	}
-	nh, _ := bcrypt.GenerateFromPassword([]byte(req.New), bcrypt.DefaultCost)
-	_ = m.store.Update(func(d *Data) error { d.AdminHash = string(nh); return nil })
-	m.sessions.dropAll()
-	m.setSession(w, r)
-	m.event("info", "", "Admin password changed")
+	m.audit(r, "info", "", fmt.Sprintf("Settings changed: connector address %s, check every %ds, backup warning after %d days", addr, req.PollSeconds, req.BackupDays))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -555,7 +470,7 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	m.event("info", in.Name, "Instance added ("+in.Mode+")")
+	m.audit(r, "info", in.Name, "Instance added ("+in.Mode+")")
 	if in.Mode == "direct" {
 		go m.refresh(in.ID)
 	}
@@ -564,12 +479,13 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manager) apiNewKey(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var key string
+	var key, name string
 	err := m.store.Update(func(d *Data) error {
 		in := d.instance(id)
 		if in == nil {
 			return errors.New("unknown instance")
 		}
+		name = in.Name
 		if in.Mode == "direct" {
 			return errors.New("direct instances do not use a connection key")
 		}
@@ -581,6 +497,7 @@ func (m *Manager) apiNewKey(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	m.audit(r, "info", name, "New connection key made")
 	writeJSON(w, http.StatusOK, map[string]string{"connection_key": key})
 }
 
@@ -595,17 +512,26 @@ func (m *Manager) apiRenameInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "name must be 1 to 60 characters")
 		return
 	}
+	var old string
 	err := m.store.Update(func(d *Data) error {
 		in := d.instance(r.PathValue("id"))
 		if in == nil {
 			return errors.New("unknown instance")
 		}
-		in.Name = name
+		for _, o := range d.Instances {
+			if o != in && strings.EqualFold(o.Name, name) {
+				return errors.New("another instance already has that name")
+			}
+		}
+		old, in.Name = in.Name, name
 		return nil
 	})
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err.Error())
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if old != name {
+		m.audit(r, "info", name, fmt.Sprintf("Renamed from %q", old))
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -633,7 +559,7 @@ func (m *Manager) apiDeleteInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	delete(m.live, id)
 	m.mu.Unlock()
-	m.event("info", name, "Instance removed")
+	m.audit(r, "info", name, "Instance removed")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -645,6 +571,7 @@ func (m *Manager) apiRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	m.refresh(id)
 	in, days, _ := m.findInstance(id)
+	m.audit(r, "info", in.Name, "Checked now")
 	writeJSON(w, http.StatusOK, m.view(in, days))
 }
 
@@ -657,7 +584,8 @@ func (m *Manager) apiInstall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := m.install(r.PathValue("id"), req.EntityIDs, req.Backup); err != nil {
+	u := currentUser(r)
+	if err := m.install(r.PathValue("id"), req.EntityIDs, req.Backup, u.Name, clientIP(r)); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

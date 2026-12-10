@@ -159,37 +159,153 @@ func TestAPISetupAndAuth(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return resp, out
 	}
+	cookieOf := func(r *http.Response) string {
+		for _, c := range r.Cookies() {
+			if c.MaxAge >= 0 && c.Value != "" {
+				return c.Name + "=" + c.Value
+			}
+		}
+		t.Fatal("no session cookie")
+		return ""
+	}
+	admin := func(code, user, pw string) string {
+		return `{"setup_code":"` + code + `","username":"` + user + `","password":"` + pw + `"}`
+	}
 
-	if r, _ := do("POST", "/api/setup/admin", `{"username":"admin","password":"long-enough-pw"}`, "", false); r.StatusCode != 403 {
+	// First account: needs the request header and the setup code from the log.
+	if r, _ := do("POST", "/api/setup/admin", admin(m.setupCode, "admin", "long-enough-pw"), "", false); r.StatusCode != 403 {
 		t.Fatalf("missing header: %d", r.StatusCode)
 	}
-	if r, _ := do("POST", "/api/setup/admin", `{"username":"admin","password":"short"}`, "", true); r.StatusCode != 400 {
+	if r, _ := do("POST", "/api/setup/admin", admin("WRONG-CODE-1234", "admin", "long-enough-pw"), "", true); r.StatusCode != 401 {
+		t.Fatalf("wrong setup code: %d", r.StatusCode)
+	}
+	if r, _ := do("POST", "/api/setup/admin", admin(m.setupCode, "admin", "short"), "", true); r.StatusCode != 400 {
 		t.Fatalf("short password: %d", r.StatusCode)
 	}
-	r, _ := do("POST", "/api/setup/admin", `{"username":"admin","password":"long-enough-pw"}`, "", true)
-	if r.StatusCode != 200 || len(r.Cookies()) == 0 {
+	r, _ := do("POST", "/api/setup/admin", admin(strings.ToLower(m.setupCode), "admin", "long-enough-pw"), "", true)
+	if r.StatusCode != 200 {
 		t.Fatalf("create admin: %d", r.StatusCode)
 	}
-	cookie := r.Cookies()[0].Name + "=" + r.Cookies()[0].Value
-	if r, _ := do("POST", "/api/setup/admin", `{"username":"x","password":"long-enough-pw"}`, "", true); r.StatusCode != 409 {
-		t.Fatalf("second admin: %d", r.StatusCode)
+	cookie := cookieOf(r)
+	if r, _ := do("POST", "/api/setup/admin", admin("x", "x", "long-enough-pw"), "", true); r.StatusCode != 401 {
+		t.Fatalf("second admin after setup code is spent: %d", r.StatusCode)
 	}
+
+	// Without two-factor set up, nothing else is allowed.
+	if r, _ := do("GET", "/api/instances", "", cookie, false); r.StatusCode != 401 {
+		t.Fatalf("instances before 2FA: %d", r.StatusCode)
+	}
+	r, out := do("POST", "/api/2fa/begin", `{}`, cookie, true)
+	if r.StatusCode != 200 || out["secret"] == nil || !strings.HasPrefix(out["qr"].(string), "data:image/png;base64,") {
+		t.Fatalf("2fa begin: %d %v", r.StatusCode, out)
+	}
+	secret, err := b32.DecodeString(out["secret"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := do("POST", "/api/2fa/confirm", `{"code":"000000"}`, cookie, true); r.StatusCode != 400 && totpAt(secret, time.Now().Unix()/30) != "000000" {
+		t.Fatalf("wrong first code: %d", r.StatusCode)
+	}
+	r, out = do("POST", "/api/2fa/confirm", `{"code":"`+totpAt(secret, time.Now().Unix()/30)+`"}`, cookie, true)
+	if r.StatusCode != 200 {
+		t.Fatalf("2fa confirm: %d %v", r.StatusCode, out)
+	}
+	codes := out["recovery_codes"].([]any)
+	if len(codes) != 10 {
+		t.Fatalf("recovery codes: %v", codes)
+	}
+	if rr, _ := do("GET", "/api/instances", "", cookie, false); rr.StatusCode != 401 {
+		t.Fatalf("old token still valid after upgrade: %d", rr.StatusCode)
+	}
+	cookie = cookieOf(r)
 	if r, _ := do("GET", "/api/instances", "", "", false); r.StatusCode != 401 {
 		t.Fatalf("no cookie: %d", r.StatusCode)
 	}
-	r, out := do("POST", "/api/instances", `{"name":"Ouders","mode":"app"}`, cookie, true)
+	r, out = do("POST", "/api/instances", `{"name":"Ouders","mode":"app"}`, cookie, true)
 	if r.StatusCode != 200 || !strings.HasPrefix(out["connection_key"].(string), "hfk1_") {
 		t.Fatalf("add instance: %d %v", r.StatusCode, out)
 	}
 	if r, _ := do("POST", "/api/instances", `{"name":"ouders","mode":"app"}`, cookie, true); r.StatusCode != 400 {
 		t.Fatalf("duplicate name: %d", r.StatusCode)
 	}
+
+	// Signing in again: the password alone is not enough.
 	if r, _ := do("POST", "/api/login", `{"username":"admin","password":"wrong-password"}`, "", true); r.StatusCode != 401 {
 		t.Fatalf("wrong password: %d", r.StatusCode)
 	}
-	if r, _ := do("POST", "/api/login", `{"username":"admin","password":"long-enough-pw"}`, "", true); r.StatusCode != 200 {
-		t.Fatalf("login: %d", r.StatusCode)
+	r, out = do("POST", "/api/login", `{"username":"admin","password":"long-enough-pw"}`, "", true)
+	if r.StatusCode != 200 || out["next"] != "mfa" {
+		t.Fatalf("login: %d %v", r.StatusCode, out)
 	}
+	pending := cookieOf(r)
+	if r, _ := do("GET", "/api/instances", "", pending, false); r.StatusCode != 401 {
+		t.Fatalf("instances with password only: %d", r.StatusCode)
+	}
+	// The code used for setup cannot be used again.
+	used := totpAt(secret, time.Now().Unix()/30)
+	if r, _ := do("POST", "/api/login/mfa", `{"code":"`+used+`"}`, pending, true); r.StatusCode != 401 {
+		t.Fatalf("replayed code accepted: %d", r.StatusCode)
+	}
+	// A recovery code works once.
+	rc := codes[0].(string)
+	r, out = do("POST", "/api/login/mfa", `{"code":"`+rc+`"}`, pending, true)
+	if r.StatusCode != 200 || out["recovery_left"].(float64) != 9 {
+		t.Fatalf("recovery login: %d %v", r.StatusCode, out)
+	}
+	full := cookieOf(r)
+	r, _ = do("POST", "/api/login", `{"username":"admin","password":"long-enough-pw"}`, "", true)
+	if r2, _ := do("POST", "/api/login/mfa", `{"code":"`+rc+`"}`, cookieOf(r), true); r2.StatusCode != 401 {
+		t.Fatalf("recovery code reused: %d", r2.StatusCode)
+	}
+
+	// Changing the password needs a second-factor code too.
+	if r, _ := do("POST", "/api/password", `{"current":"long-enough-pw","code":"","new":"another-long-pw"}`, full, true); r.StatusCode != 401 {
+		t.Fatalf("password change without code: %d", r.StatusCode)
+	}
+	if r, _ := do("POST", "/api/password", `{"current":"long-enough-pw","code":"`+codes[1].(string)+`","new":"another-long-pw"}`, full, true); r.StatusCode != 200 {
+		t.Fatalf("password change: %d", r.StatusCode)
+	}
+	// Who did what is recorded.
+	r, _ = do("GET", "/api/events", "", full, false)
+	var evs []Event
+	m.mu.Lock()
+	evs = append(evs, m.events...)
+	m.mu.Unlock()
+	found := false
+	for _, e := range evs {
+		if e.Instance == "Ouders" && e.User == "admin" && e.IP != "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("instance added without user/IP in the audit trail: %+v", evs)
+	}
+}
+
+func TestTOTP(t *testing.T) {
+	// RFC 6238 test vector (SHA-1, T = 59 s): 94287082, last 6 digits.
+	secret := []byte("12345678901234567890")
+	if got := totpAt(secret, 59/30); got != "287082" {
+		t.Fatalf("totp = %s, want 287082", got)
+	}
+	now := time.Unix(59, 0)
+	if st, ok := totpCheck(secret, "287082", 0, now); !ok || st != 1 {
+		t.Fatal("valid code refused")
+	}
+	if _, ok := totpCheck(secret, "287082", 1, now); ok {
+		t.Fatal("code accepted twice")
+	}
+	if _, ok := totpCheck(secret, "123456", 0, now); ok {
+		t.Fatal("wrong code accepted")
+	}
+}
+
+// signedIn returns a session cookie for a fully signed-in admin.
+func signedIn(t *testing.T, m *Manager) string {
+	t.Helper()
+	u := newUser("admin", "x", "admin")
+	_ = m.store.Update(func(d *Data) error { d.Users = append(d.Users, u); return nil })
+	return cookiePlain + "=" + m.sessions.create(u.ID, stateFull, "127.0.0.1")
 }
 
 func TestDirectInstance(t *testing.T) {
@@ -197,8 +313,7 @@ func TestDirectInstance(t *testing.T) {
 	fake := hatest.New(t)
 	srv := httptest.NewServer(m.Handler())
 	defer srv.Close()
-	_ = m.store.Update(func(d *Data) error { d.AdminUser, d.AdminHash = "a", "x"; return nil })
-	cookie := cookieName + "=" + m.sessions.create()
+	cookie := signedIn(t, m)
 
 	body := `{"name":"Kantoor","mode":"direct","url":"` + fake.URL + `","token":"` + hatest.Token + `"}`
 	req, _ := http.NewRequest("POST", srv.URL+"/api/instances", strings.NewReader(body))

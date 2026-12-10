@@ -80,7 +80,7 @@ function toast(msg) {
   t.setAttribute("role", "status");
   t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
+  setTimeout(() => t.remove(), Math.min(12000, Math.max(4000, msg.length * 60)));
 }
 
 function ago(iso) {
@@ -925,10 +925,10 @@ function updatesCard(i, titlePrefix) {
   const kindLabel = { core: "Core", os: "Operating system", supervisor: "Supervisor", app: "App", other: "Integration or device" };
   const items = st.updates.map((u) => `
     <label class="li">
-      <input type="checkbox" data-a="pick" data-id="${esc(i.id)}" data-e="${esc(u.entity_id)}" ${unpicked.has(u.entity_id) ? "" : "checked"} ${u.can_install && !u.in_progress ? "" : "disabled"} aria-label="Select ${esc(u.title)}">
+      <input type="checkbox" data-a="pick" data-id="${esc(i.id)}" data-e="${esc(u.entity_id)}" ${unpicked.has(u.entity_id) || !u.can_install ? "" : "checked"} ${u.can_install && !u.in_progress ? "" : "disabled"} aria-label="Select ${esc(u.title)}">
       <span class="avatar-ic ${u.kind === "core" || u.kind === "os" ? "blue" : ""}">${ic(iconFor[u.kind] || "puzzle")}</span>
       <div class="txt"><div class="t1">${esc(u.title)} ${esc(u.latest)}</div>
-        <div class="t2">${esc(kindLabel[u.kind] || "")} · installed ${esc(u.installed || "?")}${u.kind === "os" ? " · reboots" : ""}${u.in_progress ? " · <b>installing…</b>" : ""}${u.release_url && /^https:\/\//.test(u.release_url) ? ` · <a href="${esc(u.release_url)}" target="_blank" rel="noopener">release notes</a>` : ""}</div></div>
+        <div class="t2">${esc(kindLabel[u.kind] || "")} · installed ${esc(u.installed || "?")}${u.kind === "os" ? " · reboots" : ""}${!u.can_install ? " · install it on the device or service itself" : ""}${u.in_progress ? " · <b>installing…</b>" : ""}${u.release_url && /^https:\/\//.test(u.release_url) ? ` · <a href="${esc(u.release_url)}" target="_blank" rel="noopener">release notes</a>` : ""}</div></div>
     </label>`).join("");
   const n = st.updates.filter((u) => u.can_install && !u.in_progress && !unpicked.has(u.entity_id)).length;
   if (!can(i, "update")) {
@@ -1779,15 +1779,22 @@ document.addEventListener("click", async (e) => {
     case "backup-toggle": S.backupFirst = !S.backupFirst; renderPage(); break;
     case "whats-new": showWhatsNew(true); break;
     case "check-all": {
-      toast("Checking all instances…");
-      await Promise.all(S.instances.filter((i) => can(i, "update")).map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch(() => {})));
+      toast("Looking for new versions on all instances…");
+      const res = await Promise.all(S.instances.filter((i) => can(i, "update")).map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch(() => ({}))));
+      const notes = res.filter((v) => v.check_note).length;
+      toast(notes ? `Checked. ${notes} instance${notes === 1 ? "" : "s"} could not look for new versions; open ${notes === 1 ? "it" : "them"} for details.` : "Checked. New versions can take a minute to appear.");
       refreshAll();
+      setTimeout(() => refreshAll(true), 50000);
       break;
     }
     case "refresh": {
       el.disabled = true; el.textContent = "Checking…";
-      await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message));
+      try {
+        const v = await api("POST", `/api/instances/${id}/refresh`);
+        toast(v.check_note ? "Status read, but " + v.check_note : "Checked. New versions can take a minute to appear.");
+      } catch (err) { toast(err.message); }
       refreshAll();
+      setTimeout(() => refreshAll(true), 50000);
       break;
     }
     case "rekey": if (inst) openAddWizard(inst); break;

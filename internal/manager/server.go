@@ -679,10 +679,20 @@ func (m *Manager) apiRefresh(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := m.need(w, r, lvlUpdate); !ok {
 		return
 	}
+	// Ask Home Assistant to look for new versions first; a failure there
+	// still lets the status be read.
+	note := ""
+	if err := m.checkUpdates(id); err != nil {
+		note = err.Error()
+	}
 	m.refresh(id)
+	m.refreshSoon(id)
 	in, days, _ := m.findInstance(id)
-	m.audit(r, "info", in.Name, "Checked now")
-	writeJSON(w, http.StatusOK, m.view(in, days, m.levelOf(r, id)))
+	m.audit(r, "info", in.Name, "Checked for updates")
+	writeJSON(w, http.StatusOK, struct {
+		instanceView
+		CheckNote string `json:"check_note,omitempty"`
+	}{m.view(in, days, m.levelOf(r, id)), note})
 }
 
 func (m *Manager) apiInstall(w http.ResponseWriter, r *http.Request) {

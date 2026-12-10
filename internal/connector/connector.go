@@ -221,6 +221,13 @@ func (c *Connector) serve(req proto.Request) proto.Response {
 			return proto.Response{Error: err.Error()}
 		}
 		return proto.Response{OK: true}
+	case proto.OpCheckUpdates:
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
+		defer cancel()
+		if _, err := c.Client.CheckUpdates(ctx); err != nil {
+			return proto.Response{Error: err.Error()}
+		}
+		return proto.Response{OK: true}
 	}
 	// Anything not listed above is refused: this is the allowlist.
 	return proto.Response{Error: "operation not allowed"}

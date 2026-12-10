@@ -2,6 +2,15 @@
 // a test checks that the current version has one.
 const RELEASES = [
   {
+    version: "0.6.0",
+    notes: [
+      "Check now really looks for new versions: Home Assistant reloads its app store and refreshes every update, so a new connector shows up right away instead of hours later.",
+      "When a connector is older than HassFleet, HassFleet makes that instance look for the new version by itself.",
+      "Updates that cannot be installed from Home Assistant, such as NAS packages, are no longer shown as selected.",
+      "One-time step: on instances with an older connector, choose Check for updates in Home Assistant's app store once and update the connector to 0.6.0.",
+    ],
+  },
+  {
     version: "0.5.0",
     notes: [
       "Notifications: get told when an instance is offline, an integration fails to set up, an update is done or did not work, new updates come in, a backup is too old, or someone fails to sign in.",

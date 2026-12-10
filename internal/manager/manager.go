@@ -55,6 +55,9 @@ type live struct {
 	// For notifications: since when it is offline, and whether that was told.
 	offlineSince    time.Time
 	offlineNotified bool
+
+	// When HassFleet last asked it to reload the app store by itself.
+	autoChecked time.Time
 }
 
 const updateGrace = 15 * time.Second
@@ -485,9 +488,16 @@ func (m *Manager) refresh(id string) {
 			}
 		}
 	}
+	autoCheck := false
+	if st != nil && connectorBehind(in.Mode, l.connectorVersion, m.cfg.Version, st) && time.Since(l.autoChecked) > autoCheckEvery {
+		l.autoChecked, autoCheck = time.Now(), true
+	}
 	m.mu.Unlock()
 	for _, e := range events {
 		m.addEvent(e)
+	}
+	if autoCheck {
+		go m.autoCheck(id, in.Name)
 	}
 }
 

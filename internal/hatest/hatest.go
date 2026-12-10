@@ -21,6 +21,15 @@ type Fake struct {
 	mu        sync.Mutex
 	installed []map[string]any
 	notified  []map[string]any
+	checks    []string
+}
+
+// Checks returns the update checks so far: "store" for an app store reload,
+// "entities" for an update_entity call.
+func (s *Fake) Checks() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.checks...)
 }
 
 // Notified returns the notify calls so far, with "service" added.
@@ -111,6 +120,12 @@ func NewFake() *Fake {
 		s.mu.Unlock()
 		_, _ = w.Write([]byte("[]"))
 	}))
+	mux.HandleFunc("POST /api/services/homeassistant/update_entity", auth(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.checks = append(s.checks, "entities")
+		s.mu.Unlock()
+		_, _ = w.Write([]byte("[]"))
+	}))
 	mux.HandleFunc("POST /api/services/update/install", auth(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -157,6 +172,16 @@ func NewFake() *Fake {
 					{"entry_id": "e1", "domain": "solaredge", "title": "SolarEdge", "state": "setup_retry", "reason": "Could not connect to the SolarEdge API", "disabled_by": nil},
 					{"entry_id": "e2", "domain": "hue", "title": "Hue Bridge", "state": "loaded", "disabled_by": nil},
 					{"entry_id": "e3", "domain": "cast", "title": "Old cast", "state": "setup_error", "disabled_by": "user"},
+				}
+			case "supervisor/api":
+				if msg["endpoint"] == "/store/reload" && msg["method"] == "post" {
+					s.mu.Lock()
+					s.checks = append(s.checks, "store")
+					s.mu.Unlock()
+					res["result"] = map[string]any{}
+				} else {
+					res["success"] = false
+					res["error"] = map[string]string{"code": "unknown_error", "message": "not in the fake"}
 				}
 			case "backup/info":
 				res["result"] = map[string]any{"backups": []map[string]any{

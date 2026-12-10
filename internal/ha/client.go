@@ -242,6 +242,46 @@ func (c *Client) Notify(ctx context.Context, service, title, message string) err
 	return c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/notify/"+service, body, nil)
 }
 
+// CheckUpdates asks Home Assistant to look for new versions now, like the
+// "Check for updates" menu item: on HA OS and Supervised it reloads the app
+// store (new app versions otherwise show up only after the Supervisor's own,
+// infrequent check), then it refreshes every update entity. It reports
+// whether there was a Supervisor to ask.
+func (c *Client) CheckUpdates(ctx context.Context) (bool, error) {
+	supervisor := false
+	ws, err := c.dialWS(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = ws.call(map[string]any{"type": "supervisor/api", "endpoint": "/store/reload", "method": "post"}, nil)
+	ws.c.Close()
+	switch {
+	case err == nil:
+		supervisor = true
+	case strings.HasPrefix(err.Error(), "unknown_command"):
+		// Container or Core install: no Supervisor, no app store.
+	default:
+		return false, fmt.Errorf("reload the app store: %v", err)
+	}
+	var states []struct {
+		EntityID string `json:"entity_id"`
+	}
+	if err := c.do(ctx, c.http, "GET", c.BaseURL+"/api/states", nil, &states); err != nil {
+		return supervisor, err
+	}
+	var ids []string
+	for _, s := range states {
+		if strings.HasPrefix(s.EntityID, "update.") {
+			ids = append(ids, s.EntityID)
+		}
+	}
+	if len(ids) == 0 {
+		return supervisor, nil
+	}
+	body := map[string]any{"entity_id": ids}
+	return supervisor, c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/homeassistant/update_entity", body, nil)
+}
+
 // Status gathers the full status of the instance.
 func (c *Client) Status(ctx context.Context) (*Status, error) {
 	st := &Status{CheckedAt: time.Now().UTC(), Updates: []Update{}, Issues: []Issue{}}

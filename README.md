@@ -101,7 +101,8 @@ closely are sent as one message.
 ## Security
 
 - The connector answers only a fixed list of requests: read status, install
-  the updates you selected, and send a message with a `notify` service. It
+  the updates you selected, look for new versions (reload the app store,
+  refresh update entities), and send a message with a `notify` service. It
   cannot control devices, change configuration
   or call other services, so even a compromised manager cannot take over an
   instance.

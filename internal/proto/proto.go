@@ -30,6 +30,9 @@ const (
 	// one of them. Nothing else in the notify domain or elsewhere.
 	OpNotifyServices = "notify_services"
 	OpNotify         = "notify"
+	// Since connector 0.6.0: look for new versions now (reload the app
+	// store, refresh update entities).
+	OpCheckUpdates = "check_updates"
 )
 
 // Hello is the first message a connector sends after the TLS handshake.

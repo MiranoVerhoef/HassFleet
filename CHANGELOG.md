@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- "Check now" and "Check all instances now" ask Home Assistant to look for new versions: on HA OS and Supervised the app store is reloaded, then every update entity is refreshed. Before, a new app version (such as a new connector) only showed up after the Supervisor's own check, which can take hours.
+- When an instance runs an older connector than the manager and Home Assistant does not offer the new one yet, HassFleet reloads that instance's app store by itself, at most every 6 hours.
+- Updates that cannot be installed from Home Assistant (for example packages on a NAS) are no longer shown as selected, and say to install them on the device itself.
+- Needs connector 0.6.0. To get there from an older connector, use Check for updates in Home Assistant's app store once.
+
 ## 0.5.0
 
 - Notifications under Settings › Notifications: an instance offline for a set number of minutes (and back), an integration that fails to set up (and works again), updates done or not done, new updates, a backup that is too old, and sign-in problems or account changes. Alerts within 20 seconds of each other are bundled into one message.

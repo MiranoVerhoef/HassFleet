@@ -36,6 +36,7 @@ type Instance struct {
 	CodeExpires time.Time `json:"code_expires,omitempty"`
 	URL         string    `json:"url,omitempty"`       // direct mode
 	EncToken    string    `json:"enc_token,omitempty"` // direct mode, AES-GCM
+	Group       string    `json:"group,omitempty"`     // Group.ID
 }
 
 // Data is everything persisted in hassfleet.json.
@@ -49,6 +50,8 @@ type Data struct {
 	PollSeconds   int         `json:"poll_seconds"`
 	BackupDays    int         `json:"backup_days"`
 	Instances     []*Instance `json:"instances"`
+	Groups        []*Group    `json:"groups,omitempty"`
+	Invites       []*Invite   `json:"invites,omitempty"`
 }
 
 // Store guards Data and writes it atomically.

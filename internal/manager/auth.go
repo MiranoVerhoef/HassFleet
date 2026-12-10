@@ -56,16 +56,29 @@ const (
 
 // User is someone who can sign in to HassFleet.
 type User struct {
-	ID             string    `json:"id"`
-	Username       string    `json:"username"`
-	PasswordHash   string    `json:"password_hash"`
-	Role           string    `json:"role"`
-	TOTPSecret     string    `json:"totp_secret,omitempty"` // sealed
-	TOTPLastStep   int64     `json:"totp_last_step,omitempty"`
-	RecoveryHashes []string  `json:"recovery_hashes,omitempty"`
-	Handle         string    `json:"handle"` // WebAuthn user handle, base64url
-	Passkeys       []Passkey `json:"passkeys,omitempty"`
-	Created        time.Time `json:"created"`
+	ID             string     `json:"id"`
+	Username       string     `json:"username"`
+	PasswordHash   string     `json:"password_hash"`
+	Role           string     `json:"role"`
+	TOTPSecret     string     `json:"totp_secret,omitempty"` // sealed
+	TOTPLastStep   int64      `json:"totp_last_step,omitempty"`
+	RecoveryHashes []string   `json:"recovery_hashes,omitempty"`
+	Handle         string     `json:"handle"` // WebAuthn user handle, base64url
+	Passkeys       []Passkey  `json:"passkeys,omitempty"`
+	Created        time.Time  `json:"created"`
+	Access         []Grant    `json:"access,omitempty"` // for role "user"
+	LastLogin      *time.Time `json:"last_login,omitempty"`
+}
+
+// signedIn records a completed sign-in.
+func (m *Manager) signedIn(userID string) {
+	now := time.Now().UTC()
+	_ = m.store.Update(func(d *Data) error {
+		if u := d.userByID(userID); u != nil {
+			u.LastLogin = &now
+		}
+		return nil
+	})
 }
 
 // Passkey is a WebAuthn credential of a user.
@@ -691,6 +704,7 @@ func (m *Manager) apiLoginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, r, m.sessions.rotate(tok, stateFull))
+	m.signedIn(ss.userID)
 	text := "Logged in"
 	if recovery {
 		text = fmt.Sprintf("Logged in with a recovery code (%d left)", left)
@@ -795,6 +809,7 @@ func (m *Manager) apiTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 		m.sessions.dropUser(ss.userID, newTok)
 		m.addEvent(Event{Level: "info", Text: "Authenticator app replaced", User: name, IP: clientIP(r)})
 	} else {
+		m.signedIn(ss.userID)
 		m.addEvent(Event{Level: "info", Text: "Two-factor sign-in set up", User: name, IP: clientIP(r)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
@@ -1109,6 +1124,7 @@ func (m *Manager) apiPasskeyLoginFinish(w http.ResponseWriter, r *http.Request) 
 		m.sessions.drop(old)
 	}
 	setSessionCookie(w, r, m.sessions.create(userID, stateFull, ip))
+	m.signedIn(userID)
 	m.addEvent(Event{Level: "info", Text: "Logged in with a passkey", User: name, IP: ip})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

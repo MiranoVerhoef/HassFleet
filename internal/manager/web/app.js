@@ -27,6 +27,10 @@ const P = {
   copy: "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z",
   open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
   backup: "M12,3A9,9 0 0,0 3,12H0L4,16L8,12H5A7,7 0 0,1 12,5A7,7 0 0,1 19,12A7,7 0 0,1 12,19C10.5,19 9.09,18.5 7.94,17.7L6.5,19.14C8.04,20.3 9.94,21 12,21A9,9 0 0,0 21,12A9,9 0 0,0 12,3M14,12A2,2 0 0,0 12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12Z",
+  account: "M16,17V19H2V17S2,13 9,13 16,17 16,17M12.5,7.5A3.5,3.5 0 1,0 9,11A3.5,3.5 0 0,0 12.5,7.5M15.94,13A5.32,5.32 0 0,1 18,17V19H22V17S22,13.37 15.94,13M15,4A3.39,3.39 0 0,0 13.07,4.59A5,5 0 0,1 13.07,10.41A3.39,3.39 0 0,0 15,11A3.5,3.5 0 0,0 15,4Z",
+  person: "M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z",
+  folder: "M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z",
+  link: "M3.9,12C3.9,10.29 5.29,8.9 7,8.9H11V7H7A5,5 0 0,0 2,12A5,5 0 0,0 7,17H11V15.1H7C5.29,15.1 3.9,13.71 3.9,12M8,13H16V11H8V13M17,7H13V8.9H17C18.71,8.9 20.1,10.29 20.1,12C20.1,13.71 18.71,15.1 17,15.1H13V17H17A5,5 0 0,0 22,12A5,5 0 0,0 17,7Z",
   key: "M7,14A2,2 0 0,1 5,12A2,2 0 0,1 7,10A2,2 0 0,1 9,12A2,2 0 0,1 7,14M12.65,10C11.83,7.67 9.61,6 7,6A6,6 0 0,0 1,12A6,6 0 0,0 7,18C9.61,18 11.83,16.33 12.65,14H17V18H21V14H23V10H12.65Z",
   shield: "M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9L10,17Z",
   download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
@@ -141,6 +145,8 @@ const S = {
   pickedUpdates: {},   // instanceId -> Set(entity_id) the user unticked
   backupFirst: true,
   events: [],
+  groups: [],
+  users: null,
   settings: null,
   navOpen: false,
 };
@@ -150,7 +156,9 @@ const MODE_LABEL = { app: "Connector app", docker: "Docker connector", direct: "
 function route() {
   const h = location.hash.replace(/^#\/?/, "");
   if (h.startsWith("instance/")) { S.detailId = decodeURIComponent(h.slice(9)); return "instance"; }
-  return ["fleet", "updates", "repairs", "activity", "settings"].includes(h) ? h : "fleet";
+  if (h.startsWith("invite/")) { S.inviteToken = h.slice(7); return "invite"; }
+  if (h === "users" && !isAdmin()) return "fleet";
+  return ["fleet", "updates", "repairs", "activity", "users", "settings"].includes(h) ? h : "fleet";
 }
 
 // The address to open an instance's own Home Assistant, if one is known.
@@ -161,9 +169,17 @@ function haURL(i) {
 }
 function openHA(i) { const u = haURL(i); if (u) window.open(u, "_blank", "noopener"); }
 
+// loadRouteData fetches what the current page shows beyond the instances.
+async function loadRouteData() {
+  const r = route();
+  if (r === "settings") await loadSettings();
+  if (r === "users") await loadUsers();
+  if (r === "activity" || r === "instance") S.events = await api("GET", "/api/events").catch(() => []);
+}
+
 async function loadMe() { S.me = await api("GET", "/api/state"); }
 async function loadInstances(poll = false) {
-  S.instances = await api("GET", "/api/instances", undefined, poll);
+  [S.instances, S.groups] = await Promise.all([api("GET", "/api/instances", undefined, poll), api("GET", "/api/groups", undefined, poll)]);
   if (S.selected && !S.instances.find((i) => i.id === S.selected)) S.selected = null;
   if (!S.selected && S.instances.length) S.selected = S.instances[0].id;
 }
@@ -177,6 +193,7 @@ function render() {
   if (!me.has_admin) return renderSetup(1);
   if (me.auth_state === "enroll") return renderEnroll(!me.setup_done);
   if (me.auth_state === "mfa") return renderMFA();
+  if (route() === "invite") return renderInvite(S.inviteToken);
   if (!me.logged_in) return renderLogin();
   if (!me.setup_done) return renderSetup(Math.min((me.setup_step || 1) + 2, 4));
   renderShell();
@@ -200,8 +217,7 @@ async function afterSignIn() {
   await loadMe();
   if (S.me.logged_in && S.me.setup_done) {
     await loadInstances();
-    if (route() === "settings") await loadSettings();
-    if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events").catch(() => []);
+    await loadRouteData();
   }
   render();
 }
@@ -439,7 +455,8 @@ function stopWizardTimer() { if (wizardTimer) { clearInterval(wizardTimer); wiza
  * opts.reconnect = instance: skip naming and issue a new connection key.
  */
 function startWizard(opts) {
-  const W = { step: "type", name: "", mode: "app", id: null, key: "", error: "", startedAt: Date.now(), inst: null };
+  const W = { step: "type", name: "", mode: "app", id: null, key: "", error: "", startedAt: Date.now(), inst: null,
+    group: isAdmin() ? "" : ((S.groups.find((g) => g.access === "manage") || {}).id || "") };
   stopWizardTimer();
 
   const set = (html, actions) => { opts.mount.innerHTML = html; opts.actions.innerHTML = actions; };
@@ -461,6 +478,8 @@ function startWizard(opts) {
     set(`
       ${W.error ? `<p class="form-error">${esc(W.error)}</p>` : ""}
       <div class="field"><label for="wn">Name</label><input id="wn" maxlength="60" placeholder="e.g. Home, Parents, Holiday house" value="${esc(W.name)}"></div>
+      ${!opts.reconnect && (S.groups.length || !isAdmin()) ? `<div class="field"><label for="wg">Group</label><select id="wg" class="select">
+        ${isAdmin() ? `<option value="">No group</option>` : ""}${S.groups.filter((g) => isAdmin() || g.access === "manage").map((g) => `<option value="${esc(g.id)}" ${W.group === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select></div>` : ""}
       <p style="margin:0 0 8px;font-weight:500">How does HassFleet reach this instance?</p>
       <div class="choices">
         ${choice("app", "Home Assistant app", "Recommended", "For Home Assistant OS and Supervised. Install the HassFleet Connector app; no token needed, no port forwarding.")}
@@ -609,12 +628,13 @@ function startWizard(opts) {
     if (a === "finish") return doneStep();
     if (a === "next") {
       W.name = $("#wn", opts.mount).value.trim();
+      if ($("#wg", opts.mount)) W.group = $("#wg", opts.mount).value;
       W.mode = (opts.mount.querySelector("input[name=mode]:checked") || {}).value || "app";
       if (!W.name) { W.error = "Give the instance a name."; return typeStep(); }
       W.error = "";
       if (W.mode === "direct") { W.step = "direct"; return directStep(); }
       try {
-        const r = await api("POST", "/api/instances", { name: W.name, mode: W.mode });
+        const r = await api("POST", "/api/instances", { name: W.name, mode: W.mode, group: W.group });
         W.id = r.id; W.key = r.connection_key; W.step = "connect"; W.inst = null;
         connectStep(); poll();
       } catch (err) { W.error = err.message; typeStep(); }
@@ -626,7 +646,7 @@ function startWizard(opts) {
       const btn = $("[data-w=connect]", opts.actions);
       btn.disabled = true; btn.textContent = "Connecting…";
       try {
-        const r = await api("POST", "/api/instances", { name: W.name, mode: "direct", url: W.url, token });
+        const r = await api("POST", "/api/instances", { name: W.name, mode: "direct", url: W.url, token, group: W.group });
         W.id = r.id; W.error = "";
         $("#wwait", opts.mount).innerHTML = `<div class="waiting"><div class="spinner"></div><div>Connected. Reading the first status…</div></div>`;
         poll();
@@ -745,7 +765,7 @@ function counts() {
   return { updates, repairs, backups, offline };
 }
 
-const TITLES = { fleet: "Fleet", updates: "Updates", repairs: "Repairs", activity: "Activity", settings: "Settings" };
+const TITLES = { fleet: "Fleet", updates: "Updates", repairs: "Repairs", activity: "Activity", users: "Users & groups", settings: "Settings" };
 
 function navHtml() {
   const r = route() === "instance" ? "fleet" : route(), c = counts();
@@ -753,7 +773,8 @@ function navHtml() {
   return `${nav("fleet", "fleet", "Fleet", c.offline ? `${c.offline} offline` : "")}
         ${nav("updates", "update", "Updates", c.updates)}
         ${nav("repairs", "wrench", "Repairs", c.repairs)}
-        ${nav("activity", "history", "Activity")}`;
+        ${nav("activity", "history", "Activity")}
+        ${isAdmin() ? nav("users", "account", "Users") : ""}`;
 }
 
 function renderShell() {
@@ -773,7 +794,7 @@ function renderShell() {
         <button class="icon-btn menu-btn" data-a="nav" aria-label="Open menu">${ic("menu")}</button>
         ${r === "instance" ? `<a class="icon-btn back" href="#/fleet" aria-label="Back to Fleet" title="Back to Fleet">${ic("back")}</a>` : ""}
         <h1>${r === "instance" ? esc((S.instances.find((x) => x.id === S.detailId) || {}).name || "Instance") : TITLES[r]}</h1>
-        ${["fleet", "updates", "repairs"].includes(r) ? `<button class="icon-btn" data-a="check-all" aria-label="Check all instances now" title="Check all instances now">${ic("refresh")}</button>` : ""}
+        ${["fleet", "updates", "repairs"].includes(r) && S.instances.some((i) => can(i, "update")) ? `<button class="icon-btn" data-a="check-all" aria-label="Check all instances now" title="Check all instances now">${ic("refresh")}</button>` : ""}
         <button class="icon-btn" data-a="theme" aria-label="Theme: ${THEME_LABEL[getTheme()]} (click to change)" title="Theme: ${THEME_LABEL[getTheme()]} (click to change)">${ic(THEME_ICON[getTheme()])}</button>
       </header>
       <div id="page"></div>
@@ -791,6 +812,7 @@ function renderPage() {
   else if (r === "repairs") page.innerHTML = repairsPage();
   else if (r === "activity") page.innerHTML = activityPage();
   else if (r === "settings") page.innerHTML = settingsPage();
+  else if (r === "users") page.innerHTML = usersPage();
   else if (r === "instance") page.innerHTML = instancePage();
   const s = $("#fleet-search");
   if (s && document.activeElement !== s) { s.value = S.filter; }
@@ -817,11 +839,30 @@ function fleetPage() {
   const f = S.filter.toLowerCase();
   const list = S.instances.filter((i) => !f || i.name.toLowerCase().includes(f));
   if (!S.instances.length) {
+    if (!canAdd()) return `<div class="content narrow"><div class="card"><h2>No instances yet</h2>
+      <div class="card-content"><p class="muted">No Home Assistant has been shared with you yet. Ask an admin to give you access.</p></div></div></div>`;
     return `<div class="content narrow"><div class="card"><h2>No instances yet</h2>
       <div class="card-content"><p class="muted">Add your first Home Assistant. A short guide walks you through it.</p></div>
       <div class="card-actions"><span></span><div class="right"><button class="btn filled" data-a="add">${ic("plus", "xs")}Add instance</button></div></div></div></div>`;
   }
+  // With groups, rows are listed per group; instances without one come last.
+  const grouped = S.groups.length > 0;
+  if (grouped) list.sort((a, b) => (groupName(a.group) || "\uffff").localeCompare(groupName(b.group) || "\uffff"));
+  let lastGroup = null;
   const rows = list.map((i) => {
+    let head = "";
+    if (grouped && i.group !== lastGroup) {
+      lastGroup = i.group;
+      const n = list.filter((x) => x.group === i.group).length;
+      head = `<tr class="grp"><th colspan="8" scope="rowgroup">${ic(i.group ? "folder" : "fleet", "s")}${esc(groupName(i.group) || "No group")} <span class="muted">${n}</span></th></tr>`;
+    }
+    return head + rowHtml(i);
+  }).join("");
+  return fleetLayout(rows);
+}
+
+function rowHtml(i) {
+  {
     const st = i.status;
     const ups = st ? st.updates.length : null, reps = st ? st.issues.length : null;
     let backup = "–";
@@ -837,12 +878,15 @@ function fleetPage() {
       <td class="muted">${esc(MODE_LABEL[i.mode] || i.mode)}${!i.online && i.last_ok ? ` · seen ${esc(ago(i.last_ok))}` : ""}</td>
       <td><button class="icon-btn sm" data-a="row-menu" data-id="${esc(i.id)}" aria-label="Actions for ${esc(i.name)}">${ic("dots")}</button></td>
     </tr>`;
-  }).join("");
+  }
+}
+
+function fleetLayout(rows) {
   const sel = S.instances.find((i) => i.id === S.selected);
   return `
     <div class="toolbar">
       <label class="search">${ic("magnify", "s")}<input id="fleet-search" type="search" placeholder="Search ${S.instances.length} instance${S.instances.length === 1 ? "" : "s"}" aria-label="Search instances"></label>
-      <button class="btn filled" data-a="add">${ic("plus", "xs")}Add instance</button>
+      ${canAdd() ? `<button class="btn filled" data-a="add">${ic("plus", "xs")}Add instance</button>` : ""}
     </div>
     <div class="table-wrap"><table class="dt">
       <thead><tr>
@@ -876,6 +920,10 @@ function updatesCard(i, titlePrefix) {
         <div class="t2">${esc(kindLabel[u.kind] || "")} · installed ${esc(u.installed || "?")}${u.kind === "os" ? " · reboots" : ""}${u.in_progress ? " · <b>installing…</b>" : ""}${u.release_url && /^https:\/\//.test(u.release_url) ? ` · <a href="${esc(u.release_url)}" target="_blank" rel="noopener">release notes</a>` : ""}</div></div>
     </label>`).join("");
   const n = st.updates.filter((u) => u.can_install && !u.in_progress && !unpicked.has(u.entity_id)).length;
+  if (!can(i, "update")) {
+    return `<section class="card wide"><h2>${title}</h2>${items.replace(/<input type="checkbox"[^>]*>/g, "")}
+      <div class="card-actions"><span class="muted">You can see these updates but not install them. Ask an admin for update rights.</span></div></section>`;
+  }
   return `<section class="card wide"><h2>${title}</h2>${items}
     <div class="card-actions">
       <div class="switch-row"><button class="switch" role="switch" aria-checked="${S.backupFirst}" aria-label="Back up first" data-a="backup-toggle"></button><span>Back up first</span></div>
@@ -907,8 +955,8 @@ function infoCard(i) {
     ${i.last_error ? row("Problem", `<span class="err-text">${esc(i.last_error)}</span>`) : ""}
     ${st && st.warnings && st.warnings.length ? row("Note", esc(st.warnings.join(" "))) : ""}
     <div class="card-actions"><span></span><div class="right">
-      <button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>
-      ${i.mode !== "direct" ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
+      ${can(i, "update") ? `<button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>` : ""}
+      ${i.mode !== "direct" && can(i, "manage") ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
       ${haURL(i) ? `<a class="btn plain" href="${esc(haURL(i))}" target="_blank" rel="noopener">${ic("open", "xs")}Open Home Assistant</a>` : ""}
       <a class="btn plain" href="#/instance/${encodeURIComponent(i.id)}">Details</a>
     </div></div></section>`;
@@ -929,7 +977,7 @@ function instancePage() {
   else if (st) backup = "Not available";
   const fact = (k, v) => `<div class="fact"><span>${k}</span>${v}</div>`;
   const hero = `<section class="card">
-    <div class="hero"><div class="hero-main"><div class="hero-name">${esc(i.name)}</div><div class="muted">${esc(subline(i))}</div></div>${statusCell(i)}</div>
+    <div class="hero"><div class="hero-main"><div class="hero-name">${esc(i.name)}</div><div class="muted">${i.group ? `${ic("folder", "xs")}${esc(groupName(i.group))} · ` : ""}${esc(subline(i))}${i.access !== "manage" ? ` · you can ${i.access === "update" ? "view and update" : "view"}` : ""}</div></div>${statusCell(i)}</div>
     <div class="facts">
       ${fact("Version", st ? esc(st.version) : "–")}
       ${fact("Updates", ups === null ? "–" : ups ? `<span class="link-strong">${ups} available</span>` : "Up to date")}
@@ -937,8 +985,8 @@ function instancePage() {
       ${fact("Last backup", `<span class="${i.backup_overdue ? "err-text" : ""}">${esc(backup)}</span>`)}
     </div>
     <div class="card-actions"><span class="muted">${st ? `Checked ${esc(ago(st.checked_at))}` : "Not checked yet"}</span><div class="right">
-      <button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>
-      ${i.mode !== "direct" ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
+      ${can(i, "update") ? `<button class="btn plain" data-a="refresh" data-id="${esc(i.id)}">Check now</button>` : ""}
+      ${i.mode !== "direct" && can(i, "manage") ? `<button class="btn plain" data-a="rekey" data-id="${esc(i.id)}">New connection key</button>` : ""}
       ${url ? `<a class="btn filled" href="${esc(url)}" target="_blank" rel="noopener">${ic("open", "xs")}Open Home Assistant</a>` : ""}
     </div></div></section>`;
   return `<div class="content narrow">${hero}
@@ -994,7 +1042,7 @@ function connectionCard(i) {
 }
 
 function instanceActivityCard(i) {
-  const list = S.events.filter((e) => e.instance === i.name).slice(0, 15);
+  const list = S.events.filter((e) => e.instance_id ? e.instance_id === i.id : e.instance === i.name).slice(0, 15);
   return `<section class="card"><h2>Activity</h2>${list.length ? list.map((e) => `
     <div class="li short"><span class="avatar-ic ${e.level === "info" ? "blue" : "red"}">${ic(e.level === "info" ? "history" : "alert")}</span>
       <div class="txt"><div>${esc(e.text)}</div><div class="t2">${esc(new Date(e.at).toLocaleString())}${e.user ? ` · ${esc(e.user)}` : ""}</div></div></div>`).join("") : `<div class="empty">Nothing yet.</div>`}</section>`;
@@ -1035,12 +1083,12 @@ function settingsPage() {
         <label><input type="radio" name="theme" value="${v}" ${t === v ? "checked" : ""}>${ic(THEME_ICON[v], "s")}${THEME_LABEL[v]}</label>`).join("")}</div>
       <p class="muted" style="margin:12px 0 0;font-size:12px">Saved in this browser.</p>
     </div></section>
-    <form class="card" id="set-form"><h2>Connectors</h2><div class="card-content">
+    ${isAdmin() ? `<form class="card" id="set-form"><h2>Connectors</h2><div class="card-content">
       <div class="field"><label for="pa">Domain or IP address for connectors</label><input id="pa" value="${esc(s.public_address)}"><span class="hint">Where connectors dial in. Used in new connection keys.</span></div>
       <div class="field"><label for="ps">Check every (seconds)</label><input id="ps" type="number" min="30" max="3600" value="${esc(s.poll_seconds)}"></div>
       <div class="field"><label for="bd">Warn when the last backup is older than (days)</label><input id="bd" type="number" min="1" max="90" value="${esc(s.backup_days)}"></div>
       <p class="muted" style="font-size:12px">Certificate fingerprint: <span class="mono">${esc(s.fingerprint)}</span></p>
-    </div><div class="card-actions"><span class="muted">HassFleet ${esc(s.version)}</span><div class="right"><button class="btn filled" type="submit">Save</button></div></div></form>
+    </div><div class="card-actions"><span class="muted">HassFleet ${esc(s.version)}</span><div class="right"><button class="btn filled" type="submit">Save</button></div></div></form>` : ""}
     ${securityCard()}
     <form class="card" id="pw-form"><h2>Password</h2><div class="card-content">
       <input type="text" autocomplete="username" value="${esc(s.username)}" hidden>
@@ -1154,6 +1202,254 @@ async function securityAction(kind, el) {
   renderPage();
 }
 
+// ---- rights helpers ------------------------------------------------------------------
+
+const LEVELS = ["view", "update", "manage"];
+const LEVEL_LABEL = { view: "View", update: "Update", manage: "Manage" };
+const LEVEL_HINT = {
+  view: "See status, updates, repairs and activity",
+  update: "Also install updates and check now",
+  manage: "Also rename, connection keys, remove, and add instances to the group",
+};
+const levelRank = (l) => LEVELS.indexOf(l) + 1;
+const isAdmin = () => !!(S.me && S.me.user && S.me.user.role === "admin");
+const can = (i, l) => levelRank(i.access) >= levelRank(l);
+const groupName = (id) => (S.groups.find((g) => g.id === id) || {}).name || "";
+const canAdd = () => isAdmin() || S.groups.some((g) => g.access === "manage");
+
+function accessSummary(role, access) {
+  if (role === "admin") return "Admin · everything";
+  if (!access || !access.length) return "No access yet";
+  const instName = (id) => (S.instances.find((i) => i.id === id) || {}).name || "removed instance";
+  const allGroups = S.allGroups || S.groups;
+  return access.map((g) => `${g.group ? ((allGroups.find((x) => x.id === g.group) || {}).name || "removed group") : instName(g.instance)}: ${LEVEL_LABEL[g.level]}`).join(" · ");
+}
+
+// ---- users page ----------------------------------------------------------------------
+
+async function loadUsers() {
+  S.users = await api("GET", "/api/users").catch(() => null);
+  S.allGroups = S.groups;
+}
+
+function usersPage() {
+  const u = S.users;
+  if (!u) return `<div class="content narrow"><div class="card"><div class="empty" style="padding-top:20px">Loading…</div></div></div>`;
+  const users = u.users.map((x) => `
+    <div class="li"><span class="avatar-ic ${x.role === "admin" ? "blue" : ""}">${ic("person")}</span>
+      <div class="txt"><div class="t1">${esc(x.username)}${x.you ? `<span class="tag">You</span>` : ""}</div>
+        <div class="t2">${esc(accessSummary(x.role, x.access))}</div>
+        <div class="t2">${x.two_factor ? "Two-factor on" : `<span class="err-text">Two-factor not set up yet</span>`}${x.passkeys ? ` · ${x.passkeys} passkey${x.passkeys === 1 ? "" : "s"}` : ""} · ${x.last_login ? `last login ${esc(ago(x.last_login))}` : "never logged in"}</div></div>
+      <div class="row-actions">
+        <button class="btn plain" data-u="edit" data-id="${esc(x.id)}">Rights</button>
+        ${x.you ? "" : `<button class="icon-btn sm" data-u="menu" data-id="${esc(x.id)}" aria-label="More for ${esc(x.username)}">${ic("dots")}</button>`}
+      </div></div>`).join("");
+  const invites = u.invites.map((iv) => `
+    <div class="li short"><span class="avatar-ic">${ic("link")}</span>
+      <div class="txt"><div>${iv.kind === "reset" ? `Sign-in reset for <b>${esc(iv.username)}</b>` : `New ${iv.role === "admin" ? "admin" : "user"}`}</div>
+        <div class="t2">${iv.kind === "new" ? `${esc(accessSummary(iv.role, iv.access))} · ` : ""}made by ${esc(iv.by)} · expires ${esc(until(iv.expires))}</div></div>
+      <button class="btn plain" data-u="withdraw" data-id="${esc(iv.id)}">Withdraw</button></div>`).join("");
+  const count = (gid) => S.instances.filter((i) => i.group === gid).length;
+  const groups = S.groups.map((g) => `
+    <div class="li short"><span class="avatar-ic">${ic("folder")}</span>
+      <div class="txt"><div>${esc(g.name)}</div><div class="t2">${count(g.id)} instance${count(g.id) === 1 ? "" : "s"}</div></div>
+      <div class="row-actions"><button class="btn plain" data-u="g-rename" data-id="${esc(g.id)}">Rename</button>
+        <button class="btn danger" data-u="g-delete" data-id="${esc(g.id)}">Remove</button></div></div>`).join("");
+  return `<div class="content narrow">
+    <section class="card"><h2>Users</h2>${users}
+      <div class="card-actions"><span class="muted">Everyone signs in with a password and an authenticator app.</span><div class="right">
+        <button class="btn filled" data-u="invite">${ic("plus", "xs")}Invite user</button></div></div></section>
+    ${invites ? `<section class="card"><h2>Open invite links</h2>${invites}</section>` : ""}
+    <section class="card"><h2>Groups</h2>
+      ${groups || `<div class="card-content"><p class="muted" style="margin:0">Groups bundle instances, for example <i>Family</i> or <i>Customers</i>. Give users rights on a whole group, and move instances into a group from their ⋮ menu.</p></div>`}
+      <div class="card-actions"><span></span><div class="right"><button class="btn ${groups ? "plain" : "filled"}" data-u="g-add">${ic("plus", "xs")}Add group</button></div></div></section>
+  </div>`;
+}
+
+function until(t) {
+  const h = Math.round((new Date(t) - Date.now()) / 3600000);
+  return h <= 1 ? "within an hour" : `in ${h} hours`;
+}
+
+// accessDialog edits a role and rights. Resolves to {role, access} or null.
+function accessDialog(title, init, okLabel) {
+  return new Promise((resolve) => {
+    const cur = {};
+    for (const g of init.access || []) cur[g.group ? `g:${g.group}` : `i:${g.instance}`] = g.level;
+    const sel = (key) => `<select data-k="${esc(key)}" aria-label="Level">
+      <option value="">No access</option>${LEVELS.map((l) => `<option value="${l}" ${cur[key] === l ? "selected" : ""}>${LEVEL_LABEL[l]}</option>`).join("")}</select>`;
+    const groups = S.groups.map((g) => {
+      const n = S.instances.filter((i) => i.group === g.id).length;
+      return `<div class="acc-row"><span>${ic("folder", "s")}<b>${esc(g.name)}</b> <span class="muted">${n} instance${n === 1 ? "" : "s"}</span></span>${sel(`g:${g.id}`)}</div>`;
+    }).join("");
+    const insts = [...S.instances].sort((a, b) => (groupName(a.group) || "￿").localeCompare(groupName(b.group) || "￿") || a.name.localeCompare(b.name))
+      .map((i) => `<div class="acc-row"><span>${esc(i.name)}${i.group ? ` <span class="muted">· ${esc(groupName(i.group))}</span>` : ""}</span>${sel(`i:${i.id}`)}</div>`).join("");
+    const d = openDialog(esc(title), `
+      <div class="choices">
+        <label class="choice"><input type="radio" name="role" value="user" ${init.role !== "admin" ? "checked" : ""}><div><div class="t1">User</div><div class="t2">Only the groups and instances you choose below.</div></div></label>
+        <label class="choice"><input type="radio" name="role" value="admin" ${init.role === "admin" ? "checked" : ""}><div><div class="t1">Admin</div><div class="t2">Everything, including users, groups and settings.</div></div></label>
+      </div>
+      <div id="acc-rights" ${init.role === "admin" ? "hidden" : ""}>
+        <dl class="legend">${LEVELS.map((l) => `<dt>${LEVEL_LABEL[l]}</dt><dd>${LEVEL_HINT[l]}</dd>`).join("")}</dl>
+        ${groups ? `<h3 class="acc-h">Groups</h3>${groups}` : ""}
+        ${insts ? `<h3 class="acc-h">Single instances</h3><p class="muted acc-note">Adds to what the instance's group gives. The highest level counts.</p>${insts}` : `<p class="muted">Add instances first.</p>`}
+      </div>`,
+      `<button class="btn plain" data-x="cancel">Cancel</button><button class="btn filled" data-x="ok">${esc(okLabel)}</button>`);
+    d.el.querySelector(".dialog").classList.add("wide-dialog");
+    d.body.addEventListener("change", (e) => {
+      if (e.target.name === "role") $("#acc-rights").hidden = e.target.value === "admin";
+    });
+    const done = (v) => { closeDialog(); resolve(v); };
+    d.actions.querySelector("[data-x=cancel]").onclick = () => done(null);
+    d.el.querySelector("[data-close]").onclick = () => done(null);
+    d.actions.querySelector("[data-x=ok]").onclick = () => {
+      const role = d.body.querySelector("input[name=role]:checked").value;
+      const access = [];
+      d.body.querySelectorAll("select[data-k]").forEach((s) => {
+        if (!s.value) return;
+        const [kind, id] = [s.dataset.k.slice(0, 1), s.dataset.k.slice(2)];
+        access.push(kind === "g" ? { group: id, level: s.value } : { instance: id, level: s.value });
+      });
+      done({ role, access });
+    };
+  });
+}
+
+function linkDialog(title, text, token) {
+  const link = `${location.origin}${location.pathname}#/invite/${token}`;
+  const d = openDialog(esc(title), `<p class="muted" style="margin-top:0">${text}</p>
+    <div class="copybox"><span class="mono" id="inv-link">${esc(link)}</span>
+      <button class="icon-btn sm" data-x="copy" aria-label="Copy link">${ic("copy", "s")}</button></div>
+    <p class="muted" style="font-size:12px">Works once and expires in 48 hours. Send it through a channel you trust; anyone with the link can use it.</p>`,
+    `<span></span><button class="btn filled" data-x="done">Done</button>`);
+  d.body.querySelector("[data-x=copy]").onclick = () => copyText(link, $("#inv-link"));
+  d.actions.querySelector("[data-x=done]").onclick = closeDialog;
+}
+
+async function userAction(kind, el) {
+  const id = el.dataset.id;
+  const user = S.users && S.users.users.find((x) => x.id === id);
+  try {
+    if (kind === "invite") {
+      const v = await accessDialog("Invite user", { role: "user", access: [] }, "Make invite link");
+      if (!v) return;
+      if (v.role === "admin") {
+        const s = await stepUpDialog("Invite an admin", "An admin can do everything. Confirm it's you.", "Make invite link");
+        if (!s) return;
+        Object.assign(v, s);
+      }
+      const r = await api("POST", "/api/invites", v);
+      linkDialog("Invite link", `Send this link to the person you invite. They choose a username and password, and set up their authenticator app.`, r.token);
+    } else if (kind === "edit" && user) {
+      const v = await accessDialog(`Rights of ${user.username}`, user, "Save");
+      if (!v) return;
+      if (v.role === "admin" && user.role !== "admin") {
+        const s = await stepUpDialog(`Make ${esc(user.username)} an admin?`, "An admin can do everything. Confirm it's you.", "Make admin");
+        if (!s) return;
+        Object.assign(v, s);
+      }
+      await api("PATCH", `/api/users/${encodeURIComponent(id)}`, v);
+      toast("Rights saved");
+    } else if (kind === "menu" && user) {
+      openMenu(el, [
+        { icon: "key", label: "Reset sign-in", run: () => userAction("reset", el) },
+        { icon: "close", label: "Remove", danger: true, run: () => userAction("remove", el) },
+      ]);
+      return;
+    } else if (kind === "reset" && user) {
+      const s = await stepUpDialog(`Reset sign-in for ${esc(user.username)}?`,
+        "You get a link with which they set a new password and authenticator app. Their passkeys are removed and they are logged out once they use it.", "Make reset link");
+      if (!s) return;
+      const r = await api("POST", `/api/users/${encodeURIComponent(id)}/reset`, s);
+      linkDialog("Reset link", `Send this link to ${esc(user.username)}.`, r.token);
+    } else if (kind === "remove" && user) {
+      if (!(await confirmDialog(`Remove ${user.username}?`, "They are logged out and can no longer sign in. The activity log keeps their name.", "Remove", true))) return;
+      await api("DELETE", `/api/users/${encodeURIComponent(id)}`);
+      toast("User removed");
+    } else if (kind === "withdraw") {
+      await api("DELETE", `/api/invites/${encodeURIComponent(id)}`);
+      toast("Link withdrawn");
+    } else if (kind === "g-add") {
+      const name = await promptDialog("Add group", "Name", "");
+      if (!name) return;
+      await api("POST", "/api/groups", { name });
+      toast("Group added");
+    } else if (kind === "g-rename") {
+      const g = S.groups.find((x) => x.id === id);
+      const name = g && (await promptDialog("Rename group", "Name", g.name));
+      if (!name) return;
+      await api("PATCH", `/api/groups/${encodeURIComponent(id)}`, { name });
+    } else if (kind === "g-delete") {
+      const g = S.groups.find((x) => x.id === id);
+      if (!g || !(await confirmDialog(`Remove group ${g.name}?`, "Its instances stay, without a group. Rights given on this group are removed.", "Remove", true))) return;
+      await api("DELETE", `/api/groups/${encodeURIComponent(id)}`);
+      toast("Group removed");
+    }
+  } catch (err) {
+    toast(err.message);
+  }
+  await loadInstances();
+  await loadUsers();
+  renderShell();
+}
+
+function moveDialog(inst) {
+  return new Promise((resolve) => {
+    const d = openDialog(`Move ${esc(inst.name)}`, `<div class="field"><label for="mg">Group</label>
+      <select id="mg" class="select"><option value="">No group</option>${S.groups.map((g) => `<option value="${esc(g.id)}" ${inst.group === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select>
+      <span class="hint">Users with rights on a group get them on its instances.</span></div>`,
+      `<button class="btn plain" data-x="cancel">Cancel</button><button class="btn filled" data-x="ok">Move</button>`);
+    const done = (v) => { closeDialog(); resolve(v); };
+    d.actions.querySelector("[data-x=cancel]").onclick = () => done(null);
+    d.el.querySelector("[data-close]").onclick = () => done(null);
+    d.actions.querySelector("[data-x=ok]").onclick = () => done($("#mg").value);
+  });
+}
+
+// ---- invite links (not signed in) ----------------------------------------------------
+
+async function renderInvite(token) {
+  if (S.me.logged_in) {
+    app().innerHTML = onboardCard("inv-form", `
+      <h2 style="margin:0 0 8px;font-size:24px;font-weight:400">Invite link</h2>
+      <p class="muted">You are logged in as <b>${esc(S.me.user.username)}</b>. Log out first to use this link, or open it in a private window.</p>`,
+      `<a class="btn plain" href="#/fleet">Back to the dashboard</a><div class="right"><button class="btn filled" type="button" id="inv-out">Log out</button></div>`);
+    $("#inv-out").onclick = async () => { await api("POST", "/api/logout").catch(() => {}); await loadMe(); render(); };
+    return;
+  }
+  let iv;
+  try { iv = await api("POST", "/api/invite/check", { token }); }
+  catch (err) {
+    app().innerHTML = onboardCard("inv-form", `<h2 style="margin:0 0 8px;font-size:24px;font-weight:400">Link not valid</h2><p class="form-error">${esc(err.message)}</p>`,
+      `<span></span><div class="right"><a class="btn filled" href="#/">Go to login</a></div>`);
+    return;
+  }
+  const reset = iv.kind === "reset";
+  const draw = (error = "") => {
+    app().innerHTML = onboardCard("inv-form", `
+      <h2 style="margin:0 0 8px;font-size:24px;font-weight:400">${reset ? "Set a new password" : "Join HassFleet"}</h2>
+      <p class="muted" style="margin-top:0">${reset ? `For <b>${esc(iv.username)}</b>. Afterwards you set up your authenticator app again; your passkeys are removed.`
+        : `${esc(iv.by)} invited you${iv.role === "admin" ? " as an <b>admin</b>" : ""}. Choose a username and password; next you set up an authenticator app.`}</p>
+      ${error ? `<p class="form-error">${esc(error)}</p>` : ""}
+      ${reset ? `<input type="text" autocomplete="username" value="${esc(iv.username)}" hidden>` : `<div class="field"><label for="iu">Username</label><input id="iu" autocomplete="username" maxlength="40" required></div>`}
+      <div class="field"><label for="ip">Password</label><input id="ip" type="password" autocomplete="new-password" required><span class="hint">At least 10 characters.</span></div>
+      <div class="field"><label for="ip2">Repeat password</label><input id="ip2" type="password" autocomplete="new-password" required></div>`,
+      `<span class="muted" style="font-size:12px">Link expires ${esc(until(iv.expires))}</span><div class="right"><button class="btn filled" type="submit">Continue</button></div>`);
+    ($("#iu") || $("#ip")).focus();
+    $("#inv-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if ($("#ip").value !== $("#ip2").value) return draw("The passwords do not match.");
+      try {
+        await api("POST", "/api/invite/accept", { token, username: reset ? "" : $("#iu").value.trim(), password: $("#ip").value });
+        history.replaceState(null, "", location.pathname + "#/fleet");
+        await loadMe();
+        render();
+      } catch (err) { draw(err.message); }
+    });
+  };
+  draw();
+}
+
 // ---- WebAuthn: convert between JSON (base64url) and browser buffers -------------
 
 function b64uToBuf(s) {
@@ -1200,6 +1496,8 @@ async function refreshAll(poll = false) {
 }
 
 document.addEventListener("click", (e) => {
+  const u = e.target.closest("[data-u]");
+  if (u && !u.closest(".popmenu")) { e.preventDefault(); e.stopPropagation(); userAction(u.dataset.u, u); return; }
   const sec = e.target.closest("[data-sec]");
   if (sec) { e.preventDefault(); securityAction(sec.dataset.sec, sec); }
 });
@@ -1242,7 +1540,7 @@ document.addEventListener("click", async (e) => {
     case "backup-toggle": S.backupFirst = !S.backupFirst; renderPage(); break;
     case "check-all": {
       toast("Checking all instances…");
-      await Promise.all(S.instances.map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch(() => {})));
+      await Promise.all(S.instances.filter((i) => can(i, "update")).map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch(() => {})));
       refreshAll();
       break;
     }
@@ -1274,15 +1572,17 @@ document.addEventListener("click", async (e) => {
         { icon: "info", label: "Details", run: () => { location.hash = `#/instance/${encodeURIComponent(id)}`; } },
       ];
       if (haURL(inst)) items.push({ icon: "open", label: "Open Home Assistant", run: () => openHA(inst) });
-      items.push(
-        { icon: "refresh", label: "Check now", run: async () => { await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message)); refreshAll(); } },
-        { icon: "pencil", label: "Rename", run: async () => {
-          const name = await promptDialog("Rename instance", "Name", inst.name);
-          if (name !== null) { await api("PATCH", `/api/instances/${id}`, { name }).catch((err) => toast(err.message)); refreshAll(); }
-        } },
-      );
-      if (inst.mode !== "direct") items.push({ icon: "lan", label: "New connection key", run: () => openAddWizard(inst) });
-      items.push({ icon: "close", label: "Remove", danger: true, run: async () => {
+      if (can(inst, "update")) items.push({ icon: "refresh", label: "Check now", run: async () => { await api("POST", `/api/instances/${id}/refresh`).catch((err) => toast(err.message)); refreshAll(); } });
+      if (can(inst, "manage")) items.push({ icon: "pencil", label: "Rename", run: async () => {
+        const name = await promptDialog("Rename instance", "Name", inst.name);
+        if (name !== null) { await api("PATCH", `/api/instances/${id}`, { name }).catch((err) => toast(err.message)); refreshAll(); }
+      } });
+      if (isAdmin() && S.groups.length) items.push({ icon: "folder", label: "Move to group", run: async () => {
+        const group = await moveDialog(inst);
+        if (group !== null) { await api("PATCH", `/api/instances/${id}`, { group }).catch((err) => toast(err.message)); refreshAll(); }
+      } });
+      if (inst.mode !== "direct" && can(inst, "manage")) items.push({ icon: "lan", label: "New connection key", run: () => openAddWizard(inst) });
+      if (can(inst, "manage")) items.push({ icon: "close", label: "Remove", danger: true, run: async () => {
         const ok = await confirmDialog(`Remove ${inst.name}?`, "HassFleet stops watching this instance and its connector is disconnected. You can add it again later with a new key.", "Remove", true);
         if (ok) { await api("DELETE", `/api/instances/${id}`).catch((err) => toast(err.message)); refreshAll(); }
       } });
@@ -1330,8 +1630,8 @@ document.addEventListener("keydown", (e) => {
 
 window.addEventListener("hashchange", async () => {
   S.navOpen = false;
-  if (route() === "settings") await loadSettings();
-  if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events").catch(() => []);
+  if (route() === "invite" || (S.me && !S.me.logged_in)) return render();
+  await loadRouteData();
   if (S.me && S.me.logged_in && S.me.setup_done) renderShell();
 });
 
@@ -1351,8 +1651,7 @@ setInterval(() => {
     await loadMe();
     if (S.me.logged_in && S.me.setup_done) {
       await loadInstances();
-      if (route() === "settings") await loadSettings();
-      if (route() === "activity" || route() === "instance") S.events = await api("GET", "/api/events");
+      await loadRouteData();
     }
     render();
   } catch (err) {

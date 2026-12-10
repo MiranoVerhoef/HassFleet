@@ -88,10 +88,24 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("POST /api/passkeys/finish", m.guard(m.apiPasskeyRegisterFinish))
 	mux.HandleFunc("DELETE /api/passkeys/{id}", m.guard(m.apiPasskeyDelete))
 
-	mux.HandleFunc("POST /api/setup/address", m.guard(m.apiSetupAddress))
-	mux.HandleFunc("POST /api/setup/finish", m.guard(m.apiSetupFinish))
+	mux.HandleFunc("POST /api/invite/check", m.apiInviteCheck)
+	mux.HandleFunc("POST /api/invite/accept", m.apiInviteAccept)
+
+	mux.HandleFunc("POST /api/setup/address", m.admin(m.apiSetupAddress))
+	mux.HandleFunc("POST /api/setup/finish", m.admin(m.apiSetupFinish))
 	mux.HandleFunc("GET /api/settings", m.guard(m.apiGetSettings))
-	mux.HandleFunc("PUT /api/settings", m.guard(m.apiPutSettings))
+	mux.HandleFunc("PUT /api/settings", m.admin(m.apiPutSettings))
+
+	mux.HandleFunc("GET /api/users", m.admin(m.apiListUsers))
+	mux.HandleFunc("PATCH /api/users/{id}", m.admin(m.apiUpdateUser))
+	mux.HandleFunc("DELETE /api/users/{id}", m.admin(m.apiDeleteUser))
+	mux.HandleFunc("POST /api/users/{id}/reset", m.admin(m.apiResetUser))
+	mux.HandleFunc("POST /api/invites", m.admin(m.apiCreateInvite))
+	mux.HandleFunc("DELETE /api/invites/{id}", m.admin(m.apiDeleteInvite))
+	mux.HandleFunc("GET /api/groups", m.guard(m.apiListGroups))
+	mux.HandleFunc("POST /api/groups", m.admin(m.apiAddGroup))
+	mux.HandleFunc("PATCH /api/groups/{id}", m.admin(m.apiRenameGroup))
+	mux.HandleFunc("DELETE /api/groups/{id}", m.admin(m.apiDeleteGroup))
 	mux.HandleFunc("POST /api/password", m.guard(m.apiPassword))
 	mux.HandleFunc("GET /api/events", m.guard(m.apiEvents))
 
@@ -267,13 +281,15 @@ func (m *Manager) apiSetupFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Manager) apiGetSettings(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"fingerprint": m.fingerprint, "version": m.cfg.Version}
-	m.store.View(func(d *Data) {
-		out["public_address"] = d.PublicAddress
-		out["poll_seconds"] = d.PollSeconds
-		out["backup_days"] = d.BackupDays
-	})
-	out["username"] = currentUser(r).Name
+	out := map[string]any{"version": m.cfg.Version, "username": currentUser(r).Name}
+	if m.isAdmin(r) {
+		out["fingerprint"] = m.fingerprint
+		m.store.View(func(d *Data) {
+			out["public_address"] = d.PublicAddress
+			out["poll_seconds"] = d.PollSeconds
+			out["backup_days"] = d.BackupDays
+		})
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -309,10 +325,28 @@ func (m *Manager) apiPutSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Manager) apiEvents(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	visible, visibleName := map[string]bool{}, map[string]bool{}
+	if u.Role != "admin" {
+		m.store.View(func(d *Data) {
+			me := d.userByID(u.ID)
+			for _, in := range d.Instances {
+				if d.level(me, in) > lvlNone {
+					visible[in.ID], visibleName[in.Name] = true, true
+				}
+			}
+		})
+	}
 	m.mu.Lock()
-	out := make([]Event, len(m.events))
-	for i := range m.events {
-		out[len(m.events)-1-i] = m.events[i]
+	out := make([]Event, 0, len(m.events))
+	for i := len(m.events) - 1; i >= 0; i-- {
+		e := m.events[i]
+		// Others see events of their instances and their own actions.
+		// Events from before 0.3.0 carry only the instance name.
+		if u.Role == "admin" || (e.InstID != "" && visible[e.InstID]) || (e.InstID == "" && e.Instance != "" && visibleName[e.Instance]) ||
+			(e.InstID == "" && e.Instance == "" && e.User == u.Name) {
+			out = append(out, e)
+		}
 	}
 	m.mu.Unlock()
 	writeJSON(w, http.StatusOK, out)
@@ -336,10 +370,12 @@ type instanceView struct {
 	Remote           string     `json:"remote,omitempty"`
 	Status           *ha.Status `json:"status,omitempty"`
 	BackupOverdue    bool       `json:"backup_overdue"`
+	Group            string     `json:"group,omitempty"`
+	Access           string     `json:"access"` // the caller's level: view, update, manage
 }
 
-func (m *Manager) view(in Instance, backupDays int) instanceView {
-	v := instanceView{ID: in.ID, Name: in.Name, Mode: in.Mode, Enrolled: in.Enrolled, URL: in.URL}
+func (m *Manager) view(in Instance, backupDays, level int) instanceView {
+	v := instanceView{ID: in.ID, Name: in.Name, Mode: in.Mode, Enrolled: in.Enrolled, URL: in.URL, Group: in.Group, Access: levelName[level]}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.live[in.ID]
@@ -370,16 +406,20 @@ func (m *Manager) view(in Instance, backupDays int) instanceView {
 
 func (m *Manager) apiListInstances(w http.ResponseWriter, r *http.Request) {
 	var list []Instance
+	var levels []int
 	var days int
 	m.store.View(func(d *Data) {
 		days = d.BackupDays
+		me := d.userByID(currentUser(r).ID)
 		for _, in := range d.Instances {
-			list = append(list, *in)
+			if lv := d.level(me, in); lv > lvlNone {
+				list, levels = append(list, *in), append(levels, lv)
+			}
 		}
 	})
 	out := make([]instanceView, 0, len(list))
-	for _, in := range list {
-		out = append(out, m.view(in, days))
+	for i, in := range list {
+		out = append(out, m.view(in, days, levels[i]))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -397,13 +437,19 @@ func (m *Manager) findInstance(id string) (Instance, int, bool) {
 	return in, days, ok
 }
 
+// levelOf is the caller's current level on an instance.
+func (m *Manager) levelOf(r *http.Request, id string) int {
+	lv := lvlNone
+	m.store.View(func(d *Data) { lv = d.level(d.userByID(currentUser(r).ID), d.instance(id)) })
+	return lv
+}
+
 func (m *Manager) apiGetInstance(w http.ResponseWriter, r *http.Request) {
-	in, days, ok := m.findInstance(r.PathValue("id"))
+	in, days, ok := m.need(w, r, lvlView)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "unknown instance")
 		return
 	}
-	writeJSON(w, http.StatusOK, m.view(in, days))
+	writeJSON(w, http.StatusOK, m.view(in, days, m.levelOf(r, in.ID)))
 }
 
 // newCode gives the instance a fresh one-time enrollment code and returns
@@ -423,6 +469,7 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 		Mode  string `json:"mode"`
 		URL   string `json:"url"`
 		Token string `json:"token"`
+		Group string `json:"group"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -433,7 +480,16 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "give the instance a name (up to 60 characters)")
 		return
 	}
-	in := &Instance{ID: randomToken(9), Name: req.Name, Mode: req.Mode, Created: time.Now().UTC()}
+	allowed := false
+	m.store.View(func(d *Data) {
+		me := d.userByID(currentUser(r).ID)
+		allowed = me != nil && (me.Role == "admin" || (req.Group != "" && d.group(req.Group) != nil && d.groupLevel(me, req.Group) >= lvlManage))
+	})
+	if !allowed {
+		writeErr(w, http.StatusForbidden, "you may only add instances to a group you manage")
+		return
+	}
+	in := &Instance{ID: randomToken(9), Name: req.Name, Mode: req.Mode, Created: time.Now().UTC(), Group: req.Group}
 	switch req.Mode {
 	case "app", "docker":
 	case "direct":
@@ -452,6 +508,9 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	var key string
 	err := m.store.Update(func(d *Data) error {
+		if in.Group != "" && d.group(in.Group) == nil {
+			return errors.New("unknown group")
+		}
 		for _, other := range d.Instances {
 			if strings.EqualFold(other.Name, in.Name) {
 				return errors.New("an instance with this name already exists")
@@ -478,6 +537,9 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Manager) apiNewKey(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := m.need(w, r, lvlManage); !ok {
+		return
+	}
 	id := r.PathValue("id")
 	var key, name string
 	err := m.store.Update(func(d *Data) error {
@@ -501,29 +563,61 @@ func (m *Manager) apiNewKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"connection_key": key})
 }
 
+// apiRenameInstance renames an instance (manage) and/or moves it to
+// another group (admin only, since that changes who can see it).
 func (m *Manager) apiRenameInstance(w http.ResponseWriter, r *http.Request) {
-	var req struct{ Name string }
+	var req struct {
+		Name  *string `json:"name"`
+		Group *string `json:"group"`
+	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" || len(name) > 60 {
-		writeErr(w, http.StatusBadRequest, "name must be 1 to 60 characters")
+	if _, _, ok := m.need(w, r, lvlManage); !ok {
 		return
 	}
-	var old string
+	if req.Group != nil && !m.isAdmin(r) {
+		writeErr(w, http.StatusForbidden, "only an admin can move instances between groups")
+		return
+	}
+	var name string
+	if req.Name != nil {
+		name = strings.TrimSpace(*req.Name)
+		if name == "" || len(name) > 60 {
+			writeErr(w, http.StatusBadRequest, "name must be 1 to 60 characters")
+			return
+		}
+	}
+	var old, oldGroup, newGroup string
+	moved := false
 	err := m.store.Update(func(d *Data) error {
 		in := d.instance(r.PathValue("id"))
 		if in == nil {
 			return errors.New("unknown instance")
 		}
-		for _, o := range d.Instances {
-			if o != in && strings.EqualFold(o.Name, name) {
-				return errors.New("another instance already has that name")
-			}
+		if req.Group != nil && *req.Group != "" && d.group(*req.Group) == nil {
+			return errors.New("unknown group")
 		}
-		old, in.Name = in.Name, name
+		old = in.Name
+		if req.Name != nil {
+			for _, o := range d.Instances {
+				if o != in && strings.EqualFold(o.Name, name) {
+					return errors.New("another instance already has that name")
+				}
+			}
+			in.Name = name
+		}
+		if req.Group != nil && *req.Group != in.Group {
+			if g := d.group(in.Group); g != nil {
+				oldGroup = g.Name
+			}
+			if g := d.group(*req.Group); g != nil {
+				newGroup = g.Name
+			}
+			in.Group, moved = *req.Group, true
+		}
+		name = in.Name
 		return nil
 	})
 	if err != nil {
@@ -533,10 +627,22 @@ func (m *Manager) apiRenameInstance(w http.ResponseWriter, r *http.Request) {
 	if old != name {
 		m.audit(r, "info", name, fmt.Sprintf("Renamed from %q", old))
 	}
+	if moved {
+		label := func(s string) string {
+			if s == "" {
+				return "no group"
+			}
+			return fmt.Sprintf("%q", s)
+		}
+		m.audit(r, "info", name, fmt.Sprintf("Moved from %s to %s", label(oldGroup), label(newGroup)))
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (m *Manager) apiDeleteInstance(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := m.need(w, r, lvlManage); !ok {
+		return
+	}
 	id := r.PathValue("id")
 	var name string
 	err := m.store.Update(func(d *Data) error {
@@ -559,20 +665,20 @@ func (m *Manager) apiDeleteInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	delete(m.live, id)
 	m.mu.Unlock()
-	m.audit(r, "info", name, "Instance removed")
+	u := currentUser(r)
+	m.addEvent(Event{Level: "info", Instance: name, InstID: id, Text: "Instance removed", User: u.Name, IP: clientIP(r)})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (m *Manager) apiRefresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, _, ok := m.findInstance(id); !ok {
-		writeErr(w, http.StatusNotFound, "unknown instance")
+	if _, _, ok := m.need(w, r, lvlUpdate); !ok {
 		return
 	}
 	m.refresh(id)
 	in, days, _ := m.findInstance(id)
 	m.audit(r, "info", in.Name, "Checked now")
-	writeJSON(w, http.StatusOK, m.view(in, days))
+	writeJSON(w, http.StatusOK, m.view(in, days, m.levelOf(r, id)))
 }
 
 func (m *Manager) apiInstall(w http.ResponseWriter, r *http.Request) {
@@ -582,6 +688,9 @@ func (m *Manager) apiInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, _, ok := m.need(w, r, lvlUpdate); !ok {
 		return
 	}
 	u := currentUser(r)

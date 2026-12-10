@@ -49,6 +49,7 @@ type Event struct {
 	At       time.Time `json:"at"`
 	Level    string    `json:"level"` // info, warning, error
 	Instance string    `json:"instance,omitempty"`
+	InstID   string    `json:"instance_id,omitempty"`
 	Text     string    `json:"text"`
 	User     string    `json:"user,omitempty"` // who did it, for actions people take
 	IP       string    `json:"ip,omitempty"`
@@ -111,8 +112,19 @@ func (m *Manager) event(level, instance, text string) {
 	m.addEvent(Event{Level: level, Instance: instance, Text: text})
 }
 
+// addEvent records an event. Callers must not hold the store lock: an
+// event about an instance is linked to its ID here.
 func (m *Manager) addEvent(e Event) {
 	e.At = time.Now().UTC()
+	if e.Instance != "" && e.InstID == "" {
+		m.store.View(func(d *Data) {
+			for _, in := range d.Instances {
+				if in.Name == e.Instance {
+					e.InstID = in.ID
+				}
+			}
+		})
+	}
 	level, instance, text := e.Level, e.Instance, e.Text
 	if e.User != "" {
 		text += " (by " + e.User + ")"

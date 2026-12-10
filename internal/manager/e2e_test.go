@@ -65,7 +65,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func (m *Manager) testView(id string) instanceView {
 	in, days, _ := m.findInstance(id)
-	return m.view(in, days)
+	return m.view(in, days, lvlManage)
 }
 
 func TestConnectorEndToEnd(t *testing.T) {

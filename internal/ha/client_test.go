@@ -33,6 +33,10 @@ func TestStatus(t *testing.T) {
 	if len(st.Issues) != 1 || st.Issues[0].Title != "Template sensor.power still uses YAML" {
 		t.Fatalf("issues = %+v", st.Issues)
 	}
+	// Failed integrations; disabled and loaded ones do not count.
+	if len(st.FailedEntries) != 1 || st.FailedEntries[0].Domain != "solaredge" || st.FailedEntries[0].State != "setup_retry" || st.FailedEntries[0].Reason == "" {
+		t.Fatalf("failed entries = %+v", st.FailedEntries)
+	}
 	if !st.Backup.Available || st.Backup.Count != 2 || st.Backup.LastBackup == nil || st.Backup.LastBackup.Day() != 9 {
 		t.Fatalf("backup = %+v", st.Backup)
 	}

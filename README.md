@@ -55,9 +55,10 @@ Click **Add instance**. The guide offers three ways:
 
 The guide waits and checks every two seconds until the instance is online.
 
-## Users and groups
+## People and groups
 
-Admins invite people under **Users** with a one-time link (valid 48 hours).
+Admins invite people under **Settings › People** with a one-time link (valid
+48 hours).
 The invited person picks a username and password and sets up two-factor
 sign-in.
 

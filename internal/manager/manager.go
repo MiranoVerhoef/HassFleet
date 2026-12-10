@@ -8,13 +8,17 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"golang.org/x/crypto/bcrypt"
+	"fmt"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/hashicorp/yamux"
 
@@ -41,7 +45,78 @@ type live struct {
 	status    *ha.Status
 	lastOK    time.Time
 	lastError string
+
+	// A running update: when it started, and per update entity the version
+	// installed at that moment, to tell when it is done.
 	updating  time.Time
+	updFrom   map[string]ha.Update
+	updChecks int
+}
+
+const updateGrace = 15 * time.Second
+
+// updateProgress looks at a fresh status while an update runs. It reports
+// done once nothing is in progress any more, with what was and was not
+// updated. Updates that have not started yet get two more checks.
+func (l *live) updateProgress(st *ha.Status, now time.Time) (done bool, updated, notUpdated []string) {
+	if l.updating.IsZero() || now.Sub(l.updating) < updateGrace {
+		return false, nil, nil
+	}
+	cur := map[string]ha.Update{}
+	for _, u := range st.Updates {
+		cur[u.EntityID] = u
+	}
+	busy := false
+	for id, from := range l.updFrom {
+		u, listed := cur[id]
+		switch {
+		case !listed || u.Installed != from.Installed:
+			updated = append(updated, strings.TrimSpace(from.Title+" "+from.Latest))
+		case u.InProgress:
+			busy = true
+		default:
+			notUpdated = append(notUpdated, strings.TrimSpace(from.Title+" (still "+from.Installed+")"))
+		}
+	}
+	if busy {
+		l.updChecks = 0
+		return false, nil, nil
+	}
+	if len(notUpdated) > 0 && l.updChecks < 2 {
+		l.updChecks++
+		return false, nil, nil
+	}
+	sort.Strings(updated)
+	sort.Strings(notUpdated)
+	return true, updated, notUpdated
+}
+
+// failedChanges compares failed integrations between two statuses.
+// The first status after a start only sets the baseline, so a restart does
+// not log every failure again; the instance page shows them anyway.
+func failedChanges(old, cur *ha.Status) (broke, fixed []ha.FailedEntry) {
+	if old == nil || cur == nil || cur.FailedEntries == nil {
+		return nil, nil
+	}
+	was := map[string]bool{}
+	for _, e := range old.FailedEntries {
+		was[e.EntryID] = true
+	}
+	now := map[string]bool{}
+	for _, e := range cur.FailedEntries {
+		now[e.EntryID] = true
+		if !was[e.EntryID] {
+			broke = append(broke, e)
+		}
+	}
+	if old.FailedEntries != nil {
+		for _, e := range old.FailedEntries {
+			if !now[e.EntryID] {
+				fixed = append(fixed, e)
+			}
+		}
+	}
+	return broke, fixed
 }
 
 // Event is one line in the activity log.
@@ -358,6 +433,7 @@ func (m *Manager) refresh(id string) {
 			st = resp.Status
 		}
 	}
+	var events []Event
 	m.mu.Lock()
 	l := m.getLive(id)
 	if err != nil {
@@ -365,9 +441,32 @@ func (m *Manager) refresh(id string) {
 			l.lastError = err.Error()
 		}
 	} else if st != nil {
+		broke, fixed := failedChanges(l.status, st)
+		for _, e := range broke {
+			text := fmt.Sprintf("Integration %s failed to set up (%s)", e.Title, strings.ReplaceAll(e.State, "_", " "))
+			if e.Reason != "" {
+				text += ": " + e.Reason
+			}
+			events = append(events, Event{Level: "error", Instance: in.Name, InstID: id, Text: text})
+		}
+		for _, e := range fixed {
+			events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: fmt.Sprintf("Integration %s works again", e.Title)})
+		}
 		l.status, l.lastOK, l.lastError = st, time.Now().UTC(), ""
+		if done, ok, failed := l.updateProgress(st, time.Now()); done {
+			l.updating, l.updFrom, l.updChecks = time.Time{}, nil, 0
+			if len(ok) > 0 {
+				events = append(events, Event{Level: "info", Instance: in.Name, InstID: id, Text: "Updated: " + strings.Join(ok, ", ")})
+			}
+			if len(failed) > 0 {
+				events = append(events, Event{Level: "warning", Instance: in.Name, InstID: id, Text: "Not updated: " + strings.Join(failed, ", ") + ". Check the instance's logs."})
+			}
+		}
 	}
 	m.mu.Unlock()
+	for _, e := range events {
+		m.addEvent(e)
+	}
 }
 
 // install starts updates on an instance and refreshes a few times after.
@@ -399,7 +498,19 @@ func (m *Manager) install(id string, entityIDs []string, backup bool, by ...stri
 		return err
 	}
 	m.mu.Lock()
-	m.getLive(id).updating = time.Now().UTC()
+	l := m.getLive(id)
+	l.updating, l.updChecks, l.updFrom = time.Now().UTC(), 0, map[string]ha.Update{}
+	for _, eid := range entityIDs {
+		from := ha.Update{EntityID: eid, Title: eid}
+		if l.status != nil {
+			for _, u := range l.status.Updates {
+				if u.EntityID == eid {
+					from = u
+				}
+			}
+		}
+		l.updFrom[eid] = from
+	}
 	m.mu.Unlock()
 	what := "update"
 	if len(entityIDs) > 1 {
@@ -414,14 +525,27 @@ func (m *Manager) install(id string, entityIDs []string, backup bool, by ...stri
 		e.User, e.IP = by[0], by[1]
 	}
 	m.addEvent(e)
+	started := l.updating
 	go func() {
-		for _, d := range []time.Duration{20, 40, 60, 120, 180, 300, 600} {
+		running := func() bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return m.getLive(id).updating.Equal(started)
+		}
+		for _, d := range []time.Duration{20, 20, 20, 30, 30, 60, 60, 120, 180, 300, 600} {
 			time.Sleep(d * time.Second)
+			if !running() {
+				return
+			}
 			m.refresh(id)
 		}
-		m.mu.Lock()
-		m.getLive(id).updating = time.Time{}
-		m.mu.Unlock()
+		if running() {
+			m.mu.Lock()
+			l := m.getLive(id)
+			l.updating, l.updFrom, l.updChecks = time.Time{}, nil, 0
+			m.mu.Unlock()
+			m.addEvent(Event{Level: "warning", Instance: in.Name, InstID: id, Text: "No word on the update after 24 minutes; check the instance"})
+		}
 	}()
 	return nil
 }

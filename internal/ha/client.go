@@ -87,7 +87,24 @@ type Status struct {
 	OSVersion         string    `json:"os_version,omitempty"`
 	SupervisorVersion string    `json:"supervisor_version,omitempty"`
 	Host              *HostInfo `json:"host,omitempty"`
+
+	// Integrations that failed to set up. Nil from older connectors.
+	FailedEntries []FailedEntry `json:"failed_entries,omitempty"`
 }
+
+// FailedEntry is a configured integration that is not running because
+// setting it up failed.
+type FailedEntry struct {
+	EntryID string `json:"entry_id"`
+	Domain  string `json:"domain"`
+	Title   string `json:"title"`
+	State   string `json:"state"` // setup_error, setup_retry, migration_error, failed_unload
+	Reason  string `json:"reason,omitempty"`
+}
+
+// failedStates are config entry states that mean an integration is not
+// working. Disabled entries are "not_loaded" and do not count.
+var failedStates = map[string]bool{"setup_error": true, "setup_retry": true, "migration_error": true, "failed_unload": true}
 
 // HostInfo comes from the Supervisor; only on OS and Supervised installs.
 type HostInfo struct {
@@ -484,6 +501,29 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 		})
 	}
 
+	var entries []struct {
+		EntryID    string  `json:"entry_id"`
+		Domain     string  `json:"domain"`
+		Title      string  `json:"title"`
+		State      string  `json:"state"`
+		Reason     *string `json:"reason"`
+		DisabledBy *string `json:"disabled_by"`
+	}
+	if err := ws.call(map[string]any{"type": "config_entries/get"}, &entries); err == nil {
+		st.FailedEntries = []FailedEntry{}
+		for _, e := range entries {
+			if e.DisabledBy != nil || !failedStates[e.State] {
+				continue
+			}
+			fe := FailedEntry{EntryID: e.EntryID, Domain: e.Domain, Title: e.Title, State: e.State}
+			if e.Reason != nil {
+				fe.Reason = *e.Reason
+			}
+			st.FailedEntries = append(st.FailedEntries, fe)
+		}
+		sort.Slice(st.FailedEntries, func(i, j int) bool { return st.FailedEntries[i].Title < st.FailedEntries[j].Title })
+	}
+
 	var bi struct {
 		Backups []struct {
 			Date time.Time `json:"date"`
@@ -532,7 +572,15 @@ func (c *Client) Install(ctx context.Context, entityIDs []string, backup bool) e
 		}
 		jobs = append(jobs, job{id: id, kind: classify(s), backup: backup && feat&featureBackup != 0})
 	}
-	sort.SliceStable(jobs, func(i, j int) bool { return kindOrder(jobs[i].kind) < kindOrder(jobs[j].kind) })
+	// Installing the connector's own update restarts the connector, so it
+	// goes after the other apps.
+	order := func(j job) int {
+		if strings.Contains(j.id, "hassfleet_connector") {
+			return 15
+		}
+		return kindOrder(j.kind) * 10
+	}
+	sort.SliceStable(jobs, func(i, j int) bool { return order(jobs[i]) < order(jobs[j]) })
 	var errs []string
 	for _, j := range jobs {
 		body := map[string]any{"entity_id": j.id}

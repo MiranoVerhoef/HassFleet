@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Integrations that failed to set up (for example a cloud integration that cannot reach its service) show under Repairs, count in the Repairs badge, and are logged in Activity when they break and when they work again. Needs connector 0.4.0.
+- An update no longer stays on Updating after it is done: HassFleet watches the update entities and finishes as soon as nothing is in progress, logging what was and was not updated.
+- The connector installs its own update after the other selected updates, so restarting itself does not cut them off.
+- Settings is a list like in Home Assistant: People, Connectors, Appearance, Security and About. Users are now called People and moved from the sidebar to Settings.
+- What's new appears once after an update; Settings › About shows the version and the notes of every version.
+- App logos are 250×100, the size Home Assistant expects.
+
 ## 0.3.0
 
 - Multiple users: admins invite people with a one-time link (48 hours). The invited person chooses a username and password and sets up two-factor sign-in.

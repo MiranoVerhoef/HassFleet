@@ -129,6 +129,12 @@ func NewFake() *Fake {
 				res["result"] = map[string]any{"resources": map[string]string{
 					"component.template.issues.deprecated_yaml.title": "Template {name} still uses YAML",
 				}}
+			case "config_entries/get":
+				res["result"] = []map[string]any{
+					{"entry_id": "e1", "domain": "solaredge", "title": "SolarEdge", "state": "setup_retry", "reason": "Could not connect to the SolarEdge API", "disabled_by": nil},
+					{"entry_id": "e2", "domain": "hue", "title": "Hue Bridge", "state": "loaded", "disabled_by": nil},
+					{"entry_id": "e3", "domain": "cast", "title": "Old cast", "state": "setup_error", "disabled_by": "user"},
+				}
 			case "backup/info":
 				res["result"] = map[string]any{"backups": []map[string]any{
 					{"backup_id": "a", "date": "2026-12-01T03:00:00Z"},

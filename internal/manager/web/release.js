@@ -1,0 +1,50 @@
+// What's new, per version, newest first. Every release adds an entry here;
+// a test checks that the current version has one.
+const RELEASES = [
+  {
+    version: "0.4.0",
+    notes: [
+      "Integrations that failed to set up, such as a cloud integration that cannot reach its service, show up under Repairs and in the activity log. Update the connector to see them.",
+      "An update no longer stays on Updating after it is done. The activity log says what was updated and what was not.",
+      "When the connector's own update is selected with others, it is installed last so it does not cut the others off.",
+      "Settings is a list like in Home Assistant, with People, Connectors, Appearance, Security and About.",
+      "Users are now called People and live under Settings.",
+      "What's new shows after an update, and About lists every version.",
+      "Smaller app logos in the Home Assistant app store.",
+    ],
+  },
+  {
+    version: "0.3.0",
+    notes: [
+      "Invite people with a one-time link. They choose a username and password and set up two-factor sign-in.",
+      "Put instances in groups such as Family or Customers, and give people View, Update or Manage rights per group or instance.",
+      "People only see the instances they have rights for.",
+      "Admins can make a reset link for someone who lost their password or phone.",
+    ],
+  },
+  {
+    version: "0.2.0",
+    notes: [
+      "Two-factor sign-in with an authenticator app is required, with 10 recovery codes.",
+      "Sign in with a passkey when HassFleet is opened over HTTPS.",
+      "A new install asks for the setup code from the HassFleet log.",
+      "The activity log shows who did what, and from which address.",
+    ],
+  },
+  {
+    version: "0.1.2",
+    notes: [
+      "Double-click an instance for its own page with system, connection and activity details.",
+      "Open Home Assistant from the instance menu and page.",
+      "Light, dark or follow-system theme.",
+    ],
+  },
+  {
+    version: "0.1.1",
+    notes: [
+      "The Add instance guide shows the address connectors dial, and lets you change it.",
+      "Copy buttons work over plain HTTP.",
+    ],
+  },
+  { version: "0.1.0", notes: ["First version."] },
+];

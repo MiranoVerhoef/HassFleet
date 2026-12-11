@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -38,6 +39,27 @@ func TestCheckUpdatesThroughConnector(t *testing.T) {
 	}
 	if err := m.skip(in, []string{"light.kitchen"}); err == nil {
 		t.Fatal("the connector skipped something that is not an update")
+	}
+}
+
+// A token of a user who is not an administrator cannot reload the app store;
+// the update entities are refreshed anyway and the note says why.
+func TestCheckUpdatesNotAdmin(t *testing.T) {
+	m := newTestManager(t)
+	fake := hatest.New(t)
+	id, keyText := addInstance(t, m, "Thuis")
+	key, _ := enroll.Decode(keyText)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &connector.Connector{Key: key, Client: ha.New(fake.URL, hatest.UserToken), Mode: "docker", StatePath: filepath.Join(t.TempDir(), "s.json"), Version: "test"}
+	go func() { _ = c.Run(ctx) }()
+	waitFor(t, "online", func() bool { return m.testView(id).Online })
+
+	if err := m.checkUpdates(id); !errors.Is(err, ha.ErrNotAdmin) {
+		t.Fatalf("err = %v, want ErrNotAdmin", err)
+	}
+	if got := fake.Checks(); len(got) != 1 || got[0] != "entities" {
+		t.Fatalf("checks = %v", got)
 	}
 }
 

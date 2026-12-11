@@ -1879,9 +1879,12 @@ document.addEventListener("click", async (e) => {
     case "whats-new": showWhatsNew(true); break;
     case "check-all": {
       toast("Looking for new versions on all instances…");
-      const res = await Promise.all(S.instances.filter((i) => can(i, "update")).map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch(() => ({}))));
-      const notes = res.filter((v) => v.check_note).length;
-      toast(notes ? `Checked. ${notes} instance${notes === 1 ? "" : "s"} could not look for new versions; open ${notes === 1 ? "it" : "them"} for details.` : "Checked. New versions can take a minute to appear.");
+      const res = await Promise.all(S.instances.filter((i) => can(i, "update")).map((i) => api("POST", `/api/instances/${i.id}/refresh`).catch((err) => ({ name: i.name, check_note: err.message }))));
+      // Name the instances and say why, grouped by reason.
+      const why = new Map();
+      for (const v of res) if (v.check_note) why.set(v.check_note, [...(why.get(v.check_note) || []), v.name]);
+      const and = (a) => a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a[0];
+      toast(why.size ? "Checked. " + [...why].map(([note, names]) => `On ${and(names)}: ${note}.`).join(" ") : "Checked. New versions can take a minute to appear.");
       refreshAll();
       setTimeout(() => refreshAll(true), 50000);
       break;
@@ -1890,7 +1893,7 @@ document.addEventListener("click", async (e) => {
       el.disabled = true; el.textContent = "Checking…";
       try {
         const v = await api("POST", `/api/instances/${id}/refresh`);
-        toast(v.check_note ? "Status read, but " + v.check_note : "Checked. New versions can take a minute to appear.");
+        toast(v.check_note ? "Checked, but " + v.check_note + "." : "Checked. New versions can take a minute to appear.");
       } catch (err) { toast(err.message); }
       refreshAll();
       setTimeout(() => refreshAll(true), 50000);

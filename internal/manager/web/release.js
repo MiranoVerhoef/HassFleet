@@ -2,6 +2,15 @@
 // a test checks that the current version has one.
 const RELEASES = [
   {
+    version: "0.7.1",
+    notes: [
+      "Check now no longer stops when Home Assistant refuses to reload the app store because the token belongs to a user who is not an administrator. It still makes Home Assistant look for new versions, so a new Home Assistant version shows up.",
+      "After Check all instances now, the message names the instances that had a problem and says why.",
+      "The messages about an older connector are shown again instead of \"operation not allowed\".",
+      "Update the connectors to 0.7.1 for the first point.",
+    ],
+  },
+  {
     version: "0.7.0",
     notes: [
       "Tap a repair to see what is wrong: the explanation and the warnings and errors Home Assistant logged for that integration, with buttons to copy them, open the logs, or open the right page in Home Assistant.",

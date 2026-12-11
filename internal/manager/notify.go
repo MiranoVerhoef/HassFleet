@@ -191,13 +191,10 @@ func (m *Manager) sendHA(n NotifySettings, title, body string) error {
 		return c.Notify(ctx, n.HAService, title, body)
 	}
 	resp, err := m.call(in.ID, proto.Request{Op: proto.OpNotify, Service: n.HAService, Title: title, Message: body}, 40*time.Second)
-	if err != nil {
-		return err
-	}
-	if !resp.OK {
+	if resp != nil && !resp.OK {
 		return connectorErr(resp.Error)
 	}
-	return nil
+	return err
 }
 
 func connectorErr(msg string) error {
@@ -223,11 +220,11 @@ func (m *Manager) notifyServices(id string) ([]string, error) {
 		return c.NotifyServices(ctx)
 	}
 	resp, err := m.call(id, proto.Request{Op: proto.OpNotifyServices}, 40*time.Second)
+	if resp != nil && !resp.OK {
+		return nil, connectorErr(resp.Error)
+	}
 	if err != nil {
 		return nil, err
-	}
-	if !resp.OK {
-		return nil, connectorErr(resp.Error)
 	}
 	return resp.Services, nil
 }

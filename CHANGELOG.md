@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+- Check now: when Home Assistant refuses the app store reload because the token's user is not an administrator (`unauthorized`), the connector still refreshes every update entity instead of stopping there, and HassFleet says the app store was not reloaded and why. Refreshing the update entities makes Home Assistant ask the Supervisor for new versions, so a new Home Assistant version still shows up.
+- "Check all instances now" names the instances that had a problem, grouped by reason, instead of pointing to details that were not there.
+- Fix: the connector's "operation not allowed" reached the screen as is; the messages that say which connector version is needed (check, skip, notifications) show again.
+- Needs connector 0.7.1 for the first point.
+
 ## 0.7.0
 
 - Repairs and failed integrations open a details window: the repair's description (or why setup failed), the last five warnings and errors from Home Assistant's system log for that integration (with count, source and traceback), and buttons to copy everything, open the logs filtered on the integration, and open the integration page or Repairs in Home Assistant.

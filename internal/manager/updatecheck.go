@@ -35,17 +35,17 @@ func (m *Manager) checkUpdates(id string) error {
 		_, err = c.CheckUpdates(ctx)
 		return err
 	}
+	// call returns the connector's refusal both as resp.Error and as err.
 	resp, err := m.call(id, proto.Request{Op: proto.OpCheckUpdates}, 110*time.Second)
-	if err != nil {
-		return err
-	}
-	if !resp.OK {
-		if resp.Error == "operation not allowed" {
+	if resp != nil && !resp.OK {
+		switch resp.Error {
+		case "operation not allowed":
 			return errOldConnector
+		case ha.ErrNotAdmin.Error():
+			return ha.ErrNotAdmin
 		}
-		return errors.New(resp.Error)
 	}
-	return nil
+	return err
 }
 
 // refreshSoon reads the status again a little later: Home Assistant updates
@@ -80,7 +80,7 @@ const autoCheckEvery = 6 * time.Hour
 // at most every few hours.
 func (m *Manager) autoCheck(id, name string) {
 	err := m.checkUpdates(id)
-	if err != nil {
+	if err != nil && !errors.Is(err, ha.ErrNotAdmin) {
 		if !errors.Is(err, errOldConnector) {
 			log.Printf("check for updates on %s: %v", name, err)
 		}
@@ -135,14 +135,8 @@ func (m *Manager) skip(in Instance, entityIDs []string) error {
 		return c.Skip(ctx, entityIDs)
 	}
 	resp, err := m.call(in.ID, proto.Request{Op: proto.OpSkip, EntityIDs: entityIDs}, 40*time.Second)
-	if err != nil {
-		return err
+	if resp != nil && resp.Error == "operation not allowed" {
+		return errors.New("update the HassFleet Connector on this instance to 0.7.0 to skip updates from here")
 	}
-	if !resp.OK {
-		if resp.Error == "operation not allowed" {
-			return errors.New("update the HassFleet Connector on this instance to 0.7.0 to skip updates from here")
-		}
-		return errors.New(resp.Error)
-	}
-	return nil
+	return err
 }

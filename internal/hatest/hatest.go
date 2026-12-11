@@ -15,6 +15,10 @@ import (
 // Token is the access token the fake accepts.
 const Token = "test-token"
 
+// UserToken belongs to a user who is not an administrator: Home Assistant
+// refuses the admin-only commands, such as reloading the app store.
+const UserToken = "user-token"
+
 // Fake is a fake Home Assistant handler.
 type Fake struct {
 	http.Handler
@@ -100,7 +104,7 @@ func NewFake() *Fake {
 	mux := http.NewServeMux()
 	auth := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer "+Token {
+			if a := r.Header.Get("Authorization"); a != "Bearer "+Token && a != "Bearer "+UserToken {
 				http.Error(w, "401: Unauthorized", http.StatusUnauthorized)
 				return
 			}
@@ -187,7 +191,7 @@ func NewFake() *Fake {
 			Type        string `json:"type"`
 			AccessToken string `json:"access_token"`
 		}
-		if c.ReadJSON(&a) != nil || a.AccessToken != Token {
+		if c.ReadJSON(&a) != nil || (a.AccessToken != Token && a.AccessToken != UserToken) {
 			_ = c.WriteJSON(map[string]string{"type": "auth_invalid"})
 			return
 		}
@@ -225,7 +229,10 @@ func NewFake() *Fake {
 					{"entry_id": "e3", "domain": "cast", "title": "Old cast", "state": "setup_error", "disabled_by": "user"},
 				}
 			case "supervisor/api":
-				if msg["endpoint"] == "/store/reload" && msg["method"] == "post" {
+				if a.AccessToken == UserToken {
+					res["success"] = false
+					res["error"] = map[string]string{"code": "unauthorized", "message": "Unauthorized"}
+				} else if msg["endpoint"] == "/store/reload" && msg["method"] == "post" {
 					s.mu.Lock()
 					s.checks = append(s.checks, "store")
 					s.mu.Unlock()

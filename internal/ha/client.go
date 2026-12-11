@@ -277,9 +277,11 @@ func (c *Client) Notify(ctx context.Context, service, title, message string) err
 // "Check for updates" menu item: on HA OS and Supervised it reloads the app
 // store (new app versions otherwise show up only after the Supervisor's own,
 // infrequent check), then it refreshes every update entity. It reports
-// whether there was a Supervisor to ask.
+// whether there was a Supervisor to ask. When the token's user is not an
+// administrator Home Assistant refuses the store reload; the update entities
+// are still refreshed, and the result is ErrNotAdmin.
 func (c *Client) CheckUpdates(ctx context.Context) (bool, error) {
-	supervisor := false
+	supervisor, notAdmin := false, false
 	ws, err := c.dialWS(ctx)
 	if err != nil {
 		return false, err
@@ -291,6 +293,8 @@ func (c *Client) CheckUpdates(ctx context.Context) (bool, error) {
 		supervisor = true
 	case strings.HasPrefix(err.Error(), "unknown_command"):
 		// Container or Core install: no Supervisor, no app store.
+	case strings.HasPrefix(err.Error(), "unauthorized"):
+		supervisor, notAdmin = true, true
 	default:
 		return false, fmt.Errorf("reload the app store: %v", err)
 	}
@@ -306,12 +310,21 @@ func (c *Client) CheckUpdates(ctx context.Context) (bool, error) {
 			ids = append(ids, s.EntityID)
 		}
 	}
-	if len(ids) == 0 {
-		return supervisor, nil
+	if len(ids) > 0 {
+		body := map[string]any{"entity_id": ids}
+		if err := c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/homeassistant/update_entity", body, nil); err != nil {
+			return supervisor, err
+		}
 	}
-	body := map[string]any{"entity_id": ids}
-	return supervisor, c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/homeassistant/update_entity", body, nil)
+	if notAdmin {
+		return supervisor, ErrNotAdmin
+	}
+	return supervisor, nil
 }
+
+// ErrNotAdmin means the update entities were refreshed but the app store
+// was not reloaded. The text travels from the connector to the manager.
+var ErrNotAdmin = errors.New("the app store was not reloaded: the token belongs to a user who is not an administrator. New Home Assistant versions still show up within a minute; new app versions can take a few hours. Use an administrator's token to reload the app store too")
 
 // Status gathers the full status of the instance.
 func (c *Client) Status(ctx context.Context) (*Status, error) {

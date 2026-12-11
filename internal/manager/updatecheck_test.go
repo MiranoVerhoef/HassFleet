@@ -1,7 +1,6 @@
 package manager
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
 
@@ -16,10 +15,8 @@ func TestCheckUpdatesThroughConnector(t *testing.T) {
 	fake := hatest.New(t)
 	id, keyText := addInstance(t, m, "Thuis")
 	key, _ := enroll.Decode(keyText)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	c := &connector.Connector{Key: key, Client: ha.New(fake.URL, hatest.Token), Mode: "app", StatePath: filepath.Join(t.TempDir(), "s.json"), Version: "test"}
-	go func() { _ = c.Run(ctx) }()
+	runConnector(t, c)
 	waitFor(t, "online", func() bool { return m.testView(id).Online })
 
 	if err := m.checkUpdates(id); err != nil {
@@ -48,10 +45,8 @@ func TestCheckUpdatesNotAdmin(t *testing.T) {
 	fake := hatest.New(t)
 	id, keyText := addInstance(t, m, "Thuis")
 	key, _ := enroll.Decode(keyText)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	c := &connector.Connector{Key: key, Client: ha.New(fake.URL, hatest.UserToken), Mode: "docker", StatePath: filepath.Join(t.TempDir(), "s.json"), Version: "test"}
-	go func() { _ = c.Run(ctx) }()
+	runConnector(t, c)
 	waitFor(t, "online", func() bool { return m.testView(id).Online })
 
 	if err := m.checkUpdates(id); err != nil {

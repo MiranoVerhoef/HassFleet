@@ -24,10 +24,8 @@ func TestNotifyThroughConnector(t *testing.T) {
 	fake := hatest.New(t)
 	id, keyText := addInstance(t, m, "Thuis")
 	key, _ := enroll.Decode(keyText)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	c := &connector.Connector{Key: key, Client: ha.New(fake.URL, hatest.Token), Mode: "app", StatePath: filepath.Join(t.TempDir(), "s.json"), Version: "test"}
-	go func() { _ = c.Run(ctx) }()
+	runConnector(t, c)
 	waitFor(t, "online", func() bool { return m.testView(id).Online })
 
 	list, err := m.notifyServices(id)
@@ -211,4 +209,14 @@ func TestStatusChanges(t *testing.T) {
 	if n, last := count(); n != 2 || last != "Online again after 30 minutes" {
 		t.Fatalf("back online: %d %q", n, last)
 	}
+}
+
+// runConnector runs c until the test ends, and waits for it to stop before
+// the test's temporary directories are removed.
+func runConnector(t *testing.T, c *connector.Connector) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = c.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
 }

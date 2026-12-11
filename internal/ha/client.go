@@ -122,8 +122,11 @@ type Status struct {
 	// LocalURL is the address on the local network, from the Supervisor.
 	LocalURL string `json:"local_url,omitempty"`
 	// NotAdmin is set when the token's user is not an administrator: Home
-	// Assistant then refuses the app store reload and the system log.
+	// Assistant then refuses Repairs and the system log.
 	NotAdmin bool `json:"not_admin,omitempty"`
+	// User is the name of the Home Assistant user HassFleet acts as, such as
+	// "Supervisor" for the app connector.
+	User string `json:"user,omitempty"`
 }
 
 // FailedEntry is a configured integration that is not running because
@@ -246,17 +249,19 @@ func (c *Client) IsAdmin(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer ws.c.Close()
-	return currentUserIsAdmin(ws)
+	_, admin, err := currentUser(ws)
+	return admin, err
 }
 
-func currentUserIsAdmin(ws *wsConn) (bool, error) {
+func currentUser(ws *wsConn) (name string, admin bool, err error) {
 	var u struct {
-		IsAdmin bool `json:"is_admin"`
+		Name    string `json:"name"`
+		IsAdmin bool   `json:"is_admin"`
 	}
 	if err := ws.call(map[string]any{"type": "auth/current_user"}, &u); err != nil {
-		return false, err
+		return "", false, err
 	}
-	return u.IsAdmin, nil
+	return clip(u.Name, 100), u.IsAdmin, nil
 }
 
 // NotifyServicePattern is what a notify service name may look like. Only
@@ -296,36 +301,16 @@ func (c *Client) Notify(ctx context.Context, service, title, message string) err
 	return c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/notify/"+service, body, nil)
 }
 
-// CheckUpdates asks Home Assistant to look for new versions now, like the
-// "Check for updates" menu item: on HA OS and Supervised it reloads the app
-// store (new app versions otherwise show up only after the Supervisor's own,
-// infrequent check), then it refreshes every update entity. It reports
-// whether there was a Supervisor to ask. When the token's user is not an
-// administrator Home Assistant refuses the store reload; the update entities
-// are still refreshed, and the result is ErrNotAdmin.
-func (c *Client) CheckUpdates(ctx context.Context) (bool, error) {
-	supervisor, notAdmin := false, false
-	ws, err := c.dialWS(ctx)
-	if err != nil {
-		return false, err
-	}
-	err = ws.call(map[string]any{"type": "supervisor/api", "endpoint": "/store/reload", "method": "post"}, nil)
-	ws.c.Close()
-	switch {
-	case err == nil:
-		supervisor = true
-	case strings.HasPrefix(err.Error(), "unknown_command"):
-		// Container or Core install: no Supervisor, no app store.
-	case strings.HasPrefix(err.Error(), "unauthorized"):
-		supervisor, notAdmin = true, true
-	default:
-		return false, fmt.Errorf("reload the app store: %v", err)
-	}
+// CheckUpdates asks Home Assistant to look for new versions now by
+// refreshing every update entity. On HA OS and Supervised, Home Assistant
+// then reloads the app store itself, with its own rights: an app may not ask
+// the Supervisor for that through Home Assistant, and needs no admin token.
+func (c *Client) CheckUpdates(ctx context.Context) error {
 	var states []struct {
 		EntityID string `json:"entity_id"`
 	}
 	if err := c.do(ctx, c.http, "GET", c.BaseURL+"/api/states", nil, &states); err != nil {
-		return supervisor, err
+		return err
 	}
 	var ids []string
 	for _, s := range states {
@@ -333,21 +318,12 @@ func (c *Client) CheckUpdates(ctx context.Context) (bool, error) {
 			ids = append(ids, s.EntityID)
 		}
 	}
-	if len(ids) > 0 {
-		body := map[string]any{"entity_id": ids}
-		if err := c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/homeassistant/update_entity", body, nil); err != nil {
-			return supervisor, err
-		}
+	if len(ids) == 0 {
+		return nil
 	}
-	if notAdmin {
-		return supervisor, ErrNotAdmin
-	}
-	return supervisor, nil
+	body := map[string]any{"entity_id": ids}
+	return c.do(ctx, c.http, "POST", c.BaseURL+"/api/services/homeassistant/update_entity", body, nil)
 }
-
-// ErrNotAdmin means the update entities were refreshed but the app store
-// was not reloaded. The text travels from the connector to the manager.
-var ErrNotAdmin = errors.New("the app store was not reloaded: the token belongs to a user who is not an administrator. New Home Assistant versions still show up within a minute; new app versions can take a few hours. Use an administrator's token to reload the app store too")
 
 // Status gathers the full status of the instance.
 func (c *Client) Status(ctx context.Context) (*Status, error) {
@@ -588,8 +564,8 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 	}
 	defer ws.c.Close()
 
-	if admin, err := currentUserIsAdmin(ws); err == nil && !admin {
-		st.NotAdmin = true
+	if name, admin, err := currentUser(ws); err == nil {
+		st.User, st.NotAdmin = name, !admin
 	}
 
 	var issues struct {

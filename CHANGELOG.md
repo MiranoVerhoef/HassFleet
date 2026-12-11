@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.3
+
+- Check now refreshes the update entities only. On HA OS and Supervised, Home Assistant then reloads the app store itself (the hassio app coordinator does so on every non-scheduled refresh). The WebSocket `supervisor/api` `/store/reload` call is gone: since August 2026 the Supervisor refuses `supervisor/` and `hassio/` commands that an app sends through its Home Assistant proxy, which is where `unauthorized` came from on connector-app instances. It was never about administrator rights.
+- No more "the app store was not reloaded" note; from connectors 0.7.1 and 0.7.2 that answer counts as a completed check. Connectors 0.6.0 to 0.7.0 stop before refreshing and get a note to update.
+- Connection shows the Home Assistant user HassFleet acts as (`auth/current_user`; "Supervisor" for the connector app) and whether it is an administrator, with how to fix it. An administrator is needed for repairs and the system log, not for looking for updates.
+- Needs connector 0.7.3.
+
 ## 0.7.2
 
 - The status says whether the token's user is a Home Assistant administrator (WS `auth/current_user`). When not, Connection shows Token: Not an administrator, with how to fix it (Replace token for direct instances, `HA_TOKEN` for Docker connectors). App connectors use the Supervisor's token, which is an administrator's.

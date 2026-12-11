@@ -720,7 +720,7 @@ func (m *Manager) apiRefresh(w http.ResponseWriter, r *http.Request) {
 
 // errNotAdminToken is the answer to a token of a user who is not an
 // administrator.
-var errNotAdminToken = errors.New("this token belongs to a Home Assistant user who is not an administrator. Log in to Home Assistant as an administrator, create the token there and paste that one: HassFleet needs it to reload the app store and read the logs")
+var errNotAdminToken = errors.New("this token belongs to a Home Assistant user who is not an administrator. Log in to Home Assistant as an administrator, create the token there and paste that one: without that, Home Assistant does not show HassFleet the repairs and the logs")
 
 // needAdminToken refuses a token whose user is not an administrator. When
 // Home Assistant cannot be asked, the token is accepted.

@@ -1,8 +1,9 @@
 package manager
 
 // Looking for new versions on demand. Home Assistant only learns about new
-// app versions when the Supervisor reloads its app store, which it does on
-// its own schedule; "Check now" and the automatic check below ask for it.
+// app versions when the app store is reloaded, which the Supervisor does on
+// its own schedule. Refreshing the update entities makes Home Assistant
+// reload it; "Check now" and the automatic check below ask for that.
 
 import (
 	"context"
@@ -19,6 +20,14 @@ import (
 // errOldConnector is returned when the connector predates the check.
 var errOldConnector = errors.New("this connector cannot reload the app store yet; update it to 0.6.0 once (in Home Assistant, open the app store and choose ⋮ › Check for updates) and HassFleet does it from then on")
 
+// Connectors 0.6.0 to 0.7.0 first asked the Supervisor through Home
+// Assistant, which the Supervisor no longer allows an app; they stop there.
+// Connectors 0.7.1 and 0.7.2 go on and report oldNotAdmin, which means the
+// check did run.
+var errStoreRefused = errors.New("this connector stops before Home Assistant looks for new versions; update it to 0.7.3 (in Home Assistant, open the app store and choose ⋮ › Check for updates)")
+
+const oldNotAdmin = "the app store was not reloaded: the token belongs to a user who is not an administrator. New Home Assistant versions still show up within a minute; new app versions can take a few hours. Use an administrator's token to reload the app store too"
+
 // checkUpdates asks the instance to look for new versions now.
 func (m *Manager) checkUpdates(id string) error {
 	in, _, ok := m.findInstance(id)
@@ -32,17 +41,18 @@ func (m *Manager) checkUpdates(id string) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 		defer cancel()
-		_, err = c.CheckUpdates(ctx)
-		return err
+		return c.CheckUpdates(ctx)
 	}
 	// call returns the connector's refusal both as resp.Error and as err.
 	resp, err := m.call(id, proto.Request{Op: proto.OpCheckUpdates}, 110*time.Second)
 	if resp != nil && !resp.OK {
-		switch resp.Error {
-		case "operation not allowed":
+		switch {
+		case resp.Error == "operation not allowed":
 			return errOldConnector
-		case ha.ErrNotAdmin.Error():
-			return ha.ErrNotAdmin
+		case resp.Error == oldNotAdmin:
+			return nil
+		case strings.HasPrefix(resp.Error, "reload the app store: unauthorized"):
+			return errStoreRefused
 		}
 	}
 	return err
@@ -80,7 +90,7 @@ const autoCheckEvery = 6 * time.Hour
 // at most every few hours.
 func (m *Manager) autoCheck(id, name string) {
 	err := m.checkUpdates(id)
-	if err != nil && !errors.Is(err, ha.ErrNotAdmin) {
+	if err != nil {
 		if !errors.Is(err, errOldConnector) {
 			log.Printf("check for updates on %s: %v", name, err)
 		}

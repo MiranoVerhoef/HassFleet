@@ -201,7 +201,7 @@ async function addressDialog(i) {
 // tokenDialog replaces the access token of a direct instance.
 async function tokenDialog(i) {
   const d = openDialog("Access token", `
-    <p class="muted" style="margin-top:0">HassFleet connects to ${esc(i.name)} with a long-lived access token. Use one of an <b>administrator</b>: Home Assistant only lets an administrator reload the app store and read the logs.</p>
+    <p class="muted" style="margin-top:0">HassFleet connects to ${esc(i.name)} with a long-lived access token. Use one of an <b>administrator</b>: Home Assistant only shows repairs and logs to an administrator.</p>
     <ol class="steps"><li><div>Log in to that Home Assistant as an administrator.</div></li>
       <li><div>Open your profile › <b>Security</b> › <b>Long-lived access tokens</b> and create a token.</div></li>
       <li><div>Paste it below. HassFleet checks it before saving it, and you can delete the old token in Home Assistant afterwards.</div></li></ol>
@@ -1180,9 +1180,10 @@ function connectionCard(i) {
     ["Home Assistant Cloud", link(st.remote_url)],
     ["Internal URL", link(st.internal_url)],
     ["Local network", link(st.local_url)],
-    ["Token", st.not_admin ? `<span class="err-text">Not an administrator</span> · the app store cannot be reloaded and logs cannot be read. ${
-      i.mode === "direct" ? (can(i, "manage") ? `<a href="#" data-a="token" data-id="${esc(i.id)}">Replace token</a>` : "")
-      : "Put an administrator's long-lived token in <span class=\"mono\">HA_TOKEN</span> and restart the connector."}` : ""],
+    ["Home Assistant user", !st.user ? "" : !st.not_admin ? `${esc(st.user)} · administrator` :
+      `${esc(st.user)} · <span class="err-text">not an administrator</span>, so HassFleet cannot read the repairs and logs. ${
+      i.mode === "direct" ? `Make this user an administrator in Home Assistant (Settings › People)${can(i, "manage") ? `, or <a href="#" data-a="token" data-id="${esc(i.id)}">replace the token</a>` : ""}.`
+      : "Make this user an administrator in Home Assistant (Settings › People), or put an administrator's long-lived token in <span class=\"mono\">HA_TOKEN</span> and restart the connector."}`],
     ["Problem", i.last_error ? `<span class="err-text">${esc(i.last_error)}</span>` : ""],
     ["Note", st.warnings && st.warnings.length ? esc(st.warnings.join(" ")) : ""],
   ]);

@@ -339,8 +339,8 @@ func TestDirectInstance(t *testing.T) {
 			t.Fatal("token stored in plain text")
 		}
 	})
-	if m.testView(id).Status.NotAdmin {
-		t.Fatal("an administrator's token is reported as not an administrator")
+	if st := m.testView(id).Status; st.NotAdmin || st.User != "Owner" {
+		t.Fatalf("user = %q, not admin = %v", st.User, st.NotAdmin)
 	}
 
 	send := func(method, path, body string) (int, map[string]any) {
@@ -375,7 +375,7 @@ func TestDirectInstance(t *testing.T) {
 	// An instance that still uses a non-admin token says so in its status.
 	_ = m.store.Update(func(d *Data) error { d.instance(id).EncToken = m.store.seal(hatest.UserToken); return nil })
 	m.refresh(id)
-	if !m.testView(id).Status.NotAdmin {
-		t.Fatal("status does not say the token is not an administrator's")
+	if st := m.testView(id).Status; !st.NotAdmin || st.User != "HassFleet" {
+		t.Fatalf("user = %q, not admin = %v; want HassFleet, true", st.User, st.NotAdmin)
 	}
 }

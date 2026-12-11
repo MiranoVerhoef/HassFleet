@@ -2,6 +2,14 @@
 // a test checks that the current version has one.
 const RELEASES = [
   {
+    version: "0.7.3",
+    notes: [
+      "Check now no longer says the app store was not reloaded. Home Assistant reloads it by itself when HassFleet refreshes the updates, for every connector type and without an administrator. The old way is blocked by the Supervisor since August 2026.",
+      "Connection shows which Home Assistant user HassFleet acts as (Supervisor for the connector app) and whether that user is an administrator. An administrator is only needed to see repairs and logs.",
+      "Update the connectors to 0.7.3. Connectors 0.6.0 to 0.7.0 stop before Home Assistant looks for new versions.",
+    ],
+  },
+  {
     version: "0.7.2",
     notes: [
       "HassFleet checks whether the token belongs to a Home Assistant administrator. A new direct instance with a token of someone else is refused, with what to do instead.",

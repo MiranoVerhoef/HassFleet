@@ -16,7 +16,7 @@ import (
 const Token = "test-token"
 
 // UserToken belongs to a user who is not an administrator: Home Assistant
-// refuses the admin-only commands, such as reloading the app store.
+// refuses the admin-only commands, such as the system log.
 const UserToken = "user-token"
 
 // Fake is a fake Home Assistant handler.
@@ -229,7 +229,7 @@ func NewFake() *Fake {
 					{"entry_id": "e3", "domain": "cast", "title": "Old cast", "state": "setup_error", "disabled_by": "user"},
 				}
 			case "auth/current_user":
-				res["result"] = map[string]any{"id": "u1", "name": "Owner", "is_owner": a.AccessToken == Token, "is_admin": a.AccessToken == Token}
+				res["result"] = map[string]any{"id": "u1", "name": map[bool]string{true: "Owner", false: "HassFleet"}[a.AccessToken == Token], "is_owner": a.AccessToken == Token, "is_admin": a.AccessToken == Token}
 			case "supervisor/api":
 				if a.AccessToken == UserToken {
 					res["success"] = false

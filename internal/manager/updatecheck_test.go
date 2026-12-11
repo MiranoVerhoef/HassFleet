@@ -2,7 +2,6 @@ package manager
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -26,7 +25,7 @@ func TestCheckUpdatesThroughConnector(t *testing.T) {
 	if err := m.checkUpdates(id); err != nil {
 		t.Fatal(err)
 	}
-	if got := fake.Checks(); len(got) != 2 || got[0] != "store" || got[1] != "entities" {
+	if got := fake.Checks(); len(got) != 1 || got[0] != "entities" {
 		t.Fatalf("checks = %v", got)
 	}
 
@@ -42,8 +41,8 @@ func TestCheckUpdatesThroughConnector(t *testing.T) {
 	}
 }
 
-// A token of a user who is not an administrator cannot reload the app store;
-// the update entities are refreshed anyway and the note says why.
+// Looking for new versions needs no administrator: the update entities are
+// refreshed and Home Assistant reloads the app store itself.
 func TestCheckUpdatesNotAdmin(t *testing.T) {
 	m := newTestManager(t)
 	fake := hatest.New(t)
@@ -55,8 +54,8 @@ func TestCheckUpdatesNotAdmin(t *testing.T) {
 	go func() { _ = c.Run(ctx) }()
 	waitFor(t, "online", func() bool { return m.testView(id).Online })
 
-	if err := m.checkUpdates(id); !errors.Is(err, ha.ErrNotAdmin) {
-		t.Fatalf("err = %v, want ErrNotAdmin", err)
+	if err := m.checkUpdates(id); err != nil {
+		t.Fatal(err)
 	}
 	if got := fake.Checks(); len(got) != 1 || got[0] != "entities" {
 		t.Fatalf("checks = %v", got)

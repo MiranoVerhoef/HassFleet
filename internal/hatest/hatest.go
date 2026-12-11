@@ -228,6 +228,8 @@ func NewFake() *Fake {
 					{"entry_id": "e2", "domain": "hue", "title": "Hue Bridge", "state": "loaded", "disabled_by": nil},
 					{"entry_id": "e3", "domain": "cast", "title": "Old cast", "state": "setup_error", "disabled_by": "user"},
 				}
+			case "auth/current_user":
+				res["result"] = map[string]any{"id": "u1", "name": "Owner", "is_owner": a.AccessToken == Token, "is_admin": a.AccessToken == Token}
 			case "supervisor/api":
 				if a.AccessToken == UserToken {
 					res["success"] = false

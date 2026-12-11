@@ -2,6 +2,15 @@
 // a test checks that the current version has one.
 const RELEASES = [
   {
+    version: "0.7.2",
+    notes: [
+      "HassFleet checks whether the token belongs to a Home Assistant administrator. A new direct instance with a token of someone else is refused, with what to do instead.",
+      "Connection shows Token: Not an administrator when that is the case, with how to fix it.",
+      "Direct instances have Access token in the ⋮ menu to replace the token. HassFleet checks the new one before saving it.",
+      "Update the connectors to 0.7.2 to see the token check for instances with a connector.",
+    ],
+  },
+  {
     version: "0.7.1",
     notes: [
       "Check now no longer stops when Home Assistant refuses to reload the app store because the token belongs to a user who is not an administrator. It still makes Home Assistant look for new versions, so a new Home Assistant version shows up.",

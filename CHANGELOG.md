@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- The status says whether the token's user is a Home Assistant administrator (WS `auth/current_user`). When not, Connection shows Token: Not an administrator, with how to fix it (Replace token for direct instances, `HA_TOKEN` for Docker connectors). App connectors use the Supervisor's token, which is an administrator's.
+- Adding a direct instance refuses a token of a user who is not an administrator.
+- New: replace the token of a direct instance (⋮ › Access token, `PUT /api/instances/{id}/token`, manage rights). The new token is tested and must belong to an administrator; the change is in the activity log.
+- Needs connector 0.7.2 for the token check on connector instances.
+
 ## 0.7.1
 
 - Check now: when Home Assistant refuses the app store reload because the token's user is not an administrator (`unauthorized`), the connector still refreshes every update entity instead of stopping there, and HassFleet says the app store was not reloaded and why. Refreshing the update entities makes Home Assistant ask the Supervisor for new versions, so a new Home Assistant version still shows up.

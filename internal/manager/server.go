@@ -119,6 +119,7 @@ func (m *Manager) Handler() http.Handler {
 	mux.HandleFunc("GET /api/instances/{id}", m.guard(m.apiGetInstance))
 	mux.HandleFunc("PATCH /api/instances/{id}", m.guard(m.apiRenameInstance))
 	mux.HandleFunc("POST /api/instances/{id}/skip", m.guard(m.apiSkip))
+	mux.HandleFunc("PUT /api/instances/{id}/token", m.guard(m.apiInstanceToken))
 	mux.HandleFunc("DELETE /api/instances/{id}", m.guard(m.apiDeleteInstance))
 	mux.HandleFunc("POST /api/instances/{id}/key", m.guard(m.apiNewKey))
 	mux.HandleFunc("POST /api/instances/{id}/refresh", m.guard(m.apiRefresh))
@@ -508,6 +509,10 @@ func (m *Manager) apiAddInstance(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "could not connect: "+err.Error())
 			return
 		}
+		if err := needAdminToken(r.Context(), c); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		in.URL, in.EncToken, in.Enrolled = c.BaseURL, m.store.seal(strings.TrimSpace(req.Token)), true
 	default:
 		writeErr(w, http.StatusBadRequest, "choose how this instance connects")
@@ -711,6 +716,72 @@ func (m *Manager) apiRefresh(w http.ResponseWriter, r *http.Request) {
 		instanceView
 		CheckNote string `json:"check_note,omitempty"`
 	}{m.view(in, days, m.levelOf(r, id)), note})
+}
+
+// errNotAdminToken is the answer to a token of a user who is not an
+// administrator.
+var errNotAdminToken = errors.New("this token belongs to a Home Assistant user who is not an administrator. Log in to Home Assistant as an administrator, create the token there and paste that one: HassFleet needs it to reload the app store and read the logs")
+
+// needAdminToken refuses a token whose user is not an administrator. When
+// Home Assistant cannot be asked, the token is accepted.
+func needAdminToken(ctx context.Context, c *ha.Client) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if admin, err := c.IsAdmin(ctx); err == nil && !admin {
+		return errNotAdminToken
+	}
+	return nil
+}
+
+// apiInstanceToken replaces the access token of a direct instance, after
+// checking that it works and belongs to an administrator.
+func (m *Manager) apiInstanceToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	in, _, ok := m.need(w, r, lvlManage)
+	if !ok {
+		return
+	}
+	if in.Mode != "direct" {
+		writeErr(w, http.StatusBadRequest, "only a direct connection has its token in HassFleet; a connector has its own")
+		return
+	}
+	tok := strings.TrimSpace(req.Token)
+	if tok == "" || len(tok) > 1000 {
+		writeErr(w, http.StatusBadRequest, "paste a long-lived access token")
+		return
+	}
+	c := ha.New(in.URL, tok)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	_, err := c.Check(ctx)
+	cancel()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "could not connect with this token: "+err.Error())
+		return
+	}
+	if err := needAdminToken(r.Context(), c); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := m.store.Update(func(d *Data) error {
+		x := d.instance(in.ID)
+		if x == nil {
+			return errors.New("unknown instance")
+		}
+		x.EncToken = m.store.seal(tok)
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	m.audit(r, "info", in.Name, "Access token replaced")
+	m.refresh(in.ID)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func validOpenURL(u string) bool {

@@ -198,6 +198,28 @@ async function addressDialog(i) {
     } catch (err) { toast(err.message); }
   });
 }
+// tokenDialog replaces the access token of a direct instance.
+async function tokenDialog(i) {
+  const d = openDialog("Access token", `
+    <p class="muted" style="margin-top:0">HassFleet connects to ${esc(i.name)} with a long-lived access token. Use one of an <b>administrator</b>: Home Assistant only lets an administrator reload the app store and read the logs.</p>
+    <ol class="steps"><li><div>Log in to that Home Assistant as an administrator.</div></li>
+      <li><div>Open your profile › <b>Security</b> › <b>Long-lived access tokens</b> and create a token.</div></li>
+      <li><div>Paste it below. HassFleet checks it before saving it, and you can delete the old token in Home Assistant afterwards.</div></li></ol>
+    <div class="field"><label for="tk">New long-lived access token</label><textarea id="tk" spellcheck="false" autocomplete="off"></textarea><span class="hint">Stored encrypted.</span></div>`,
+    `<button class="btn plain" data-r="0">Cancel</button><button class="btn filled" data-r="1">Save</button>`);
+  $("#tk").focus();
+  d.el.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-r],[data-close]");
+    if (!b) return;
+    if (b.dataset.r !== "1") return closeDialog();
+    b.disabled = true; b.textContent = "Checking…";
+    try {
+      await api("PUT", `/api/instances/${i.id}/token`, { token: $("#tk").value.trim() });
+      closeDialog(); toast("Token saved. HassFleet now connects with it."); refreshAll();
+    } catch (err) { toast(err.message); b.disabled = false; b.textContent = "Save"; }
+  });
+}
+
 function openHA(i) { const u = haURL(i); if (u) window.open(u, "_blank", "noopener"); }
 
 // loadRouteData fetches what the current page shows beyond the instances.
@@ -1158,6 +1180,9 @@ function connectionCard(i) {
     ["Home Assistant Cloud", link(st.remote_url)],
     ["Internal URL", link(st.internal_url)],
     ["Local network", link(st.local_url)],
+    ["Token", st.not_admin ? `<span class="err-text">Not an administrator</span> · the app store cannot be reloaded and logs cannot be read. ${
+      i.mode === "direct" ? (can(i, "manage") ? `<a href="#" data-a="token" data-id="${esc(i.id)}">Replace token</a>` : "")
+      : "Put an administrator's long-lived token in <span class=\"mono\">HA_TOKEN</span> and restart the connector."}` : ""],
     ["Problem", i.last_error ? `<span class="err-text">${esc(i.last_error)}</span>` : ""],
     ["Note", st.warnings && st.warnings.length ? esc(st.warnings.join(" ")) : ""],
   ]);
@@ -1901,6 +1926,7 @@ document.addEventListener("click", async (e) => {
     }
     case "rekey": if (inst) openAddWizard(inst); break;
     case "repair": if (inst) repairDialog(inst, el.dataset.k, +el.dataset.n); break;
+    case "token": e.preventDefault(); if (inst) tokenDialog(inst); break;
     case "skip": {
       if (!inst || !inst.status) break;
       const ids = inst.status.updates.filter((u) => !u.can_install).map((u) => u.entity_id);
@@ -1941,6 +1967,7 @@ document.addEventListener("click", async (e) => {
         if (name !== null) { await api("PATCH", `/api/instances/${id}`, { name }).catch((err) => toast(err.message)); refreshAll(); }
       } });
       if (can(inst, "manage")) items.push({ icon: "link", label: "Home Assistant address", run: () => addressDialog(inst) });
+      if (inst.mode === "direct" && can(inst, "manage")) items.push({ icon: "key", label: "Access token", run: () => tokenDialog(inst) });
       if (isAdmin() && S.groups.length) items.push({ icon: "folder", label: "Move to group", run: async () => {
         const group = await moveDialog(inst);
         if (group !== null) { await api("PATCH", `/api/instances/${id}`, { group }).catch((err) => toast(err.message)); refreshAll(); }

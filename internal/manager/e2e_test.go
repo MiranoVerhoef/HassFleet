@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -338,4 +339,43 @@ func TestDirectInstance(t *testing.T) {
 			t.Fatal("token stored in plain text")
 		}
 	})
+	if m.testView(id).Status.NotAdmin {
+		t.Fatal("an administrator's token is reported as not an administrator")
+	}
+
+	send := func(method, path, body string) (int, map[string]any) {
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("X-HassFleet", "1")
+		req.Header.Set("Cookie", cookie)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+
+	// A token of a user who is not an administrator is refused, when adding
+	// and when replacing.
+	if code, out := send("POST", "/api/instances", `{"name":"Zolder","mode":"direct","url":"`+fake.URL+`","token":"`+hatest.UserToken+`"}`); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "not an administrator") {
+		t.Fatalf("non-admin token accepted when adding: %d %v", code, out)
+	}
+	if code, _ := send("PUT", "/api/instances/"+id+"/token", `{"token":"`+hatest.UserToken+`"}`); code != 400 {
+		t.Fatalf("non-admin token accepted when replacing: %d", code)
+	}
+	if code, _ := send("PUT", "/api/instances/"+id+"/token", `{"token":"wrong"}`); code != 400 {
+		t.Fatalf("a token that does not work was accepted: %d", code)
+	}
+	if code, out := send("PUT", "/api/instances/"+id+"/token", `{"token":"`+hatest.Token+`"}`); code != 200 {
+		t.Fatalf("replace token: %d %v", code, out)
+	}
+
+	// An instance that still uses a non-admin token says so in its status.
+	_ = m.store.Update(func(d *Data) error { d.instance(id).EncToken = m.store.seal(hatest.UserToken); return nil })
+	m.refresh(id)
+	if !m.testView(id).Status.NotAdmin {
+		t.Fatal("status does not say the token is not an administrator's")
+	}
 }

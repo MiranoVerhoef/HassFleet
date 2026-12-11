@@ -121,6 +121,9 @@ type Status struct {
 	RemoteURL string `json:"remote_url,omitempty"`
 	// LocalURL is the address on the local network, from the Supervisor.
 	LocalURL string `json:"local_url,omitempty"`
+	// NotAdmin is set when the token's user is not an administrator: Home
+	// Assistant then refuses the app store reload and the system log.
+	NotAdmin bool `json:"not_admin,omitempty"`
 }
 
 // FailedEntry is a configured integration that is not running because
@@ -234,6 +237,26 @@ func (c *Client) Check(ctx context.Context) (version string, err error) {
 		return "", errors.New("this does not look like a Home Assistant API")
 	}
 	return cfg.Version, nil
+}
+
+// IsAdmin reports whether the token's user is an administrator.
+func (c *Client) IsAdmin(ctx context.Context) (bool, error) {
+	ws, err := c.dialWS(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer ws.c.Close()
+	return currentUserIsAdmin(ws)
+}
+
+func currentUserIsAdmin(ws *wsConn) (bool, error) {
+	var u struct {
+		IsAdmin bool `json:"is_admin"`
+	}
+	if err := ws.call(map[string]any{"type": "auth/current_user"}, &u); err != nil {
+		return false, err
+	}
+	return u.IsAdmin, nil
 }
 
 // NotifyServicePattern is what a notify service name may look like. Only
@@ -564,6 +587,10 @@ func (c *Client) wsDetails(ctx context.Context, st *Status) error {
 		return err
 	}
 	defer ws.c.Close()
+
+	if admin, err := currentUserIsAdmin(ws); err == nil && !admin {
+		st.NotAdmin = true
+	}
 
 	var issues struct {
 		Issues []struct {
